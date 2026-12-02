@@ -1402,7 +1402,7 @@ index eb246d073ddeaa51ac38531bf0a690b4e3b90aa0..bcc63e1af437d8fc295c4eb3c897d106
 +## Notes-zhCN: 无限服组队与玩家记录。
  ## IconTexture: Interface\AddOns\LycheeGroup\Media\addon-logo.tga
 -## Version: 1.3.1
-+## Version: 1.3.2-forever.13
++## Version: 1.3.2-forever.14
  ## SavedVariables: LycheeGroupDB
  ## SavedVariablesPerCharacter: LycheeGroupPrefsDB
  ## OptionalDeps: EllesmereUI, EllesmereUIDataBars
@@ -2686,7 +2686,7 @@ index 6daa51686e0a8b8498f85601a37bcfe525cb1dbb..5c03824d7a66112e6b026b7528c8f10e
  ## Dependencies: LycheeGroup
  ## LoadOnDemand: 1
 -## Version: 1.3.1
-+## Version: 1.3.2-forever.13
++## Version: 1.3.2-forever.14
  ## SavedVariables: LycheeGroupGroupDB
  ## SavedVariablesPerCharacter: LycheeGroupCharacterDB
  Locale.lua
@@ -4132,7 +4132,7 @@ index 3defa3fb437c0057545f5dd98980503038171054..a45f5fbbbc77c5f56e0a309ad6d6af11
  ## Dependencies: LycheeGroup
  ## LoadOnDemand: 1
 -## Version: 1.3.1
-+## Version: 1.3.2-forever.13
++## Version: 1.3.2-forever.14
  Guide.lua
 -Bindings.lua
 -Interactions.lua
@@ -4198,7 +4198,7 @@ index 71af565c46d7d81f9044e33698f14fda173c8392..237aa6feada8bf03046b5c0a43703369
  ## Dependencies: LycheeGroup
  ## LoadOnDemand: 1
 -## Version: 1.3.1
-+## Version: 1.3.2-forever.13
++## Version: 1.3.2-forever.14
  ## SavedVariables: LycheeGroupNotesDB
  Locale.lua
  Notes.lua
@@ -6852,10 +6852,40 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   UI:ElementList(self.activities,"find.activities","find","find.activity")
   for _,button in ipairs(self.difficultyButtons) do UI:Element(button,"find.difficulty","find",button,"find.difficulty",button:IsShown() and (button.value or "any") or nil) end
 diff --git a/addon/LycheeGroup_UI/Host.lua b/addon/LycheeGroup_UI/Host.lua
-index 862aa2222a12933c76bdcd5b45cc0a944384b736..c5f7a701be13f776747f6366bf2b1c7af1c9071c 100644
+index 862aa22..950d852 100644
 --- a/addon/LycheeGroup_UI/Host.lua
 +++ b/addon/LycheeGroup_UI/Host.lua
-@@ -139,8 +139,11 @@ function UI:ApplyFont(path,scale)
+@@ -7,6 +7,29 @@ local M, C = UI.Motion, UI.C
+ 
+ local PAGE_ORDER = {find=1,create=2,notes=3,settings=4}
+ 
++-- Match the EUI window profile using the existing LycheeUI frame driver.
++local function FadeWindow(frame, opening, finished)
++	M:Stop(frame)
++	local from, target = frame:GetAlpha(), opening and 1 or 0
++	if from == target or A:GetSetting("reduceMotion") then
++		frame:SetAlpha(target)
++		if finished then finished() end
++		return
++	end
++	local duration = opening and .35 or .22
++	local elapsed = 0
++	M:Start(frame, function(delta)
++		elapsed = math.min(elapsed + delta, duration)
++		local progress = elapsed / duration
++		local eased = opening and 1 - (1 - progress)^3 or progress^2
++		frame:SetAlpha(from + (target - from) * eased)
++		if elapsed == duration then
++			if finished then finished() end
++			return true
++		end
++	end)
++end
++
+ function UI:Initialize()
+ 	-- 按需加载合同:此处不建窗口、不注册事件。
+ end
+@@ -139,8 +162,11 @@ function UI:ApplyFont(path,scale)
     page.enteredWidth,page.enteredHeight=width,height
    end
   end
@@ -6869,7 +6899,113 @@ index 862aa2222a12933c76bdcd5b45cc0a944384b736..c5f7a701be13f776747f6366bf2b1c7a
  end
  
  function UI:FitToScreen(deferPage)
-@@ -481,7 +484,7 @@ function UI:Hide(immediate)
+@@ -359,7 +385,7 @@ function UI:Build()
+  }
+  table.insert(UISpecialFrames,"LycheeGroupEscapeHandler")
+  frame:HookScript("OnMouseDown",function() if UI.Tooltip.pinned then UI.Tooltip:Hide() end end)
+-	frame:HookScript("OnHide",function() UI:StopWindowResize();frame:SetScript("OnUpdate",nil) end)
++	frame:HookScript("OnHide",function() M:Stop(frame);UI:StopWindowResize();frame:SetScript("OnUpdate",nil) end)
+ 
+ 	frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
+ 	frame:SetScript("OnEvent", function(_, event)
+@@ -370,7 +396,7 @@ function UI:Build()
+ self:RegisterBuildElements()
+  end
+ 
+-function UI:UpdateNav()
++function UI:UpdateNav(opening)
+ 	local page = self.page or "find"
+ 	self.settingsButton:SetActive(page=="settings")
+ 	local item = self.navItems[page]
+@@ -381,7 +407,7 @@ function UI:UpdateNav()
+ 		btn.navigationStyle:SetState("selected",btn.active)
+ 		btn.icon:SetSelected(btn.active)
+ 	end
+-	local animate=self.underline:IsShown()
++	local animate=not opening and self.underline:IsShown()
+ 	self.underline:SetShown(item~=nil)
+ 	if not item then M:FinishRect(self.underline);return end
+ 	local label = item.label
+@@ -392,25 +418,25 @@ UI:ApplyElementScope("host")
+ 
+ -- ---------------------------------------------------------------- 路由
+ 
+--- UI:Show(page, context):未建窗先建;页面 180ms 过渡;开窗播放品牌动作一次。
+ function UI:Show(page, context)
+ 	if not self.frame then self:Build() end
+-	local wasHidden = self.hiding or not self.frame:IsShown()
++	local shown = self.frame:IsShown()
++	local opening = self.hiding or not shown
+ 	-- 快速重开:递增令牌使旧退场回调失效,旧回调不能关新窗。
+ 	self.exitToken = (self.exitToken or 0) + 1
+ 	self.finishHide = nil
+ 	self.hiding = nil
+ 	self.blocker:Hide()
++	if not shown then self.frame:SetAlpha(0) end
+ 	self.frame:Show()
+-	if wasHidden then self:RefreshHeaderLayout() end
+-	self:Navigate(page or "find", context)
+-	if wasHidden then
+-		M:Presence(true)
+-		self.brandMotion:Play()
++	if opening then
++		FadeWindow(self.frame, true)
++		self:RefreshHeaderLayout()
+ 	end
++	self:Navigate(page or "find", context, opening)
+ end
+ 
+-local function EnterPage(self,page,context)
++local function EnterPage(self,page,context,opening)
+ 	local previous=self.page
+ 	if page=="settings" and (previous=="find" or previous=="create" or previous=="notes") then
+ 		self.settingsReturnPage=previous
+@@ -435,11 +461,11 @@ local function EnterPage(self,page,context)
+ 	if not p.frame then p:Build(self.content) end
+ 	p.frame:Show()
+ 	p.frame:ClearAllPoints();p.frame:SetPoint("TOPLEFT",self.content,"TOPLEFT",0,0)
+-	self:UpdateNav()
++	self:UpdateNav(opening)
+ 	p:Enter(context)
+ 	return p,true
+ end
+-function UI:Navigate(page, context)
++function UI:Navigate(page, context, opening)
+  self:StopWindowResize()
+  self:StopTableDrags()
+  if self.preview and page~="find" and page~="create" then self:StopPreview(false);self:Show(page,context);return end
+@@ -449,18 +475,18 @@ function UI:Navigate(page, context)
+ 	-- Enter/Leave may request several fits while replacing their native state.
+ 	-- Resolve the target page's completed minimum once after that synchronous work.
+ 	self.navigating=true
+-	local ok,p,changed=pcall(EnterPage,self,page,context)
++	local ok,p,changed=pcall(EnterPage,self,page,context,opening)
+ 	self.navigating=navigating
+ 	if not ok then error(p,0) end
+ 	self:FitToScreen()
+ 	local width,height=self.windowWidth-T.pageInset*2,self.windowHeight-T.headerHeight-T.pageInset
+ 	if p.enteredWidth~=width or p.enteredHeight~=height then self:LayoutWindow() end
+-	if not changed then return end
++	if not changed or opening then return end
+ 	local direction=previous and PAGE_ORDER[page]<PAGE_ORDER[previous] and -1 or 1
+-	M:Reveal(p.frame,"TOPLEFT",self.content,"TOPLEFT",0,0,direction*(previous and T.windowPageMotionOffset or T.windowFirstPageMotionOffset),0,T.windowPageMotionDuration)
++	M:Reveal(p.frame,"TOPLEFT",self.content,"TOPLEFT",0,0,direction*T.windowPageMotionOffset,0,T.windowPageMotionDuration)
+ end
+ 
+--- UI:Hide(immediate):立即阻止输入,整页随 Presence 退场,隐藏后才清内容和页面订阅。
++-- Disable input during the fade, then release the active page.
+ function UI:Hide(immediate)
+ 	if A.Floating then A.Floating:Dismiss() end
+ 	local frame = self.frame
+@@ -473,6 +499,7 @@ function UI:Hide(immediate)
+ 	local token = (self.exitToken or 0) + 1
+ 	self.exitToken = token
+ 	local closingPage = self.page and self.pages[self.page]
++	if closingPage and closingPage.frame then M:FinishPlacement(closingPage.frame) end
+ 	if closingPage and closingPage.CancelBindingCapture then closingPage:CancelBindingCapture(true) end
+ 	if closingPage and closingPage.CancelPendingSave then closingPage:CancelPendingSave() end
+ 	self:CloseMenu()
+@@ -481,26 +508,23 @@ function UI:Hide(immediate)
  	if self.copyDialog then self.copyDialog:Hide() end
  	for _, input in ipairs(self.inputs or {}) do input:ClearFocus() end
  	if self.Native then self.Native:ClearFocus() end
@@ -6878,15 +7014,51 @@ index 862aa2222a12933c76bdcd5b45cc0a944384b736..c5f7a701be13f776747f6366bf2b1c7a
  	local function done()
  		if UI.exitToken ~= token then return end
  		UI.finishHide = nil
-@@ -491,7 +494,7 @@ function UI:Hide(immediate)
- 			if closingPage.Leave then closingPage:Leave() end
- 			if closingPage.frame then M:FinishPlacement(closingPage.frame) end
- 		end
+ 		UI.frame:Hide()
+ 		UI.brandMotion:Stop()
+-		if closingPage then
+-			if closingPage.Leave then closingPage:Leave() end
+-			if closingPage.frame then M:FinishPlacement(closingPage.frame) end
+-		end
 -		if UI.preview then UI:EndPreview() end
++		if closingPage and closingPage.Leave then closingPage:Leave() end
 +		if UI.preview and UI.EndPreview then UI:EndPreview() end
  		UI.hiding = nil
  	end
  	self.finishHide = done
+ 	if immediate or A:GetSetting("reduceMotion") then
+ 		M:StopAll()
+-		M:SetPresence(0)
++		frame:SetAlpha(0)
+ 		done()
+ 	else
+-		M:Presence(false, done)
++		FadeWindow(frame, false, done)
+ 	end
+ end
+ 
+@@ -508,7 +532,7 @@ function UI:IsShown()
+ 	return self.frame ~= nil and self.frame:IsShown()
+ end
+ 
+--- UI:SetReducedMotion(bool):停止全部动画并落终态(窗 alpha/位置、滑块位置)。
++-- Settle the active animations, including any pending window close.
+ function UI:SetReducedMotion(reduced)
+ 	local tip = self.Tooltip
+ 	if tip and tip.rosterDrag then
+@@ -520,10 +544,10 @@ function UI:SetReducedMotion(reduced)
+ 	local frame = self.frame
+ 	if not frame then return end
+ 	if self.hiding then
+-		M:SetPresence(0)
++		frame:SetAlpha(0)
+ 		self.finishHide()
+ 	elseif frame:IsShown() then
+-		M:SetPresence(1)
++		frame:SetAlpha(1)
+ 	end
+ end
+ 
 diff --git a/addon/LycheeGroup_UI/LycheeGroup_UI.toc b/addon/LycheeGroup_UI/LycheeGroup_UI.toc
 index 7c376a4fc7b104253fafb14643f92fc85f61673d..87c21adf00470c9e72f7dc286ac62c95b717203e 100644
 --- a/addon/LycheeGroup_UI/LycheeGroup_UI.toc
@@ -6903,7 +7075,7 @@ index 7c376a4fc7b104253fafb14643f92fc85f61673d..87c21adf00470c9e72f7dc286ac62c95
  ## Dependencies: LycheeGroup
  ## LoadOnDemand: 1
 -## Version: 1.3.1
-+## Version: 1.3.2-forever.13
++## Version: 1.3.2-forever.14
  Locale.lua
  Theme.lua
  Motion.lua
@@ -7234,6 +7406,43 @@ index 8d37db16cf29eda04c16d213602fd194c24745e6..387181a5a18e54063d5daa5019af0442
  end
  
  function P:RefreshList()
+diff --git a/addon/LycheeGroup_UI/Resize.lua b/addon/LycheeGroup_UI/Resize.lua
+index a222ac3..20b9795 100644
+--- a/addon/LycheeGroup_UI/Resize.lua
++++ b/addon/LycheeGroup_UI/Resize.lua
+@@ -1,7 +1,7 @@
+ -- User-sized window geometry and the bottom-right three-state resize grip.
+ local A=_G.LycheeGroup
+ local UI=A.UI
+-local T,M,C=UI.Theme,UI.Motion,UI.C
++local T,C=UI.Theme,UI.C
+ local MEDIA="Interface\\AddOns\\LycheeGroup_UI\\Media\\resize-grip-lines-"
+ 
+ function UI:GetWindowMinimum()
+@@ -75,7 +75,6 @@ function UI:StopWindowResize()
+  self.resizeHandle:SetScript("OnUpdate",nil)
+  self.preferredWindowWidth,self.preferredWindowHeight=self.windowWidth,self.windowHeight
+  A.Appearance:SaveWindowSize(self.windowWidth,self.windowHeight)
+- M:CapturePosition();M:SetPresence(1)
+  self:RefreshResizeState()
+ end
+ 
+@@ -85,7 +84,6 @@ function UI:BeginWindowResize()
+  local page=self.page and self.pages[self.page]
+  if page and page.ClosePicker then page:ClosePicker() end
+  if page and page.FinishSidebar then page:FinishSidebar() end
+- M:StopPresence();M:CapturePosition();M:SetPresence(1)
+  local frame=self.frame
+  local scale=frame:GetEffectiveScale()
+  local left,top=frame:GetLeft()*scale,frame:GetTop()*scale
+@@ -96,7 +94,6 @@ function UI:BeginWindowResize()
+   maxWidth=math.max(minWidth,(UIParent:GetWidth()*parentScale-T.windowScreenInset*parentScale-left)/scale),
+   maxHeight=math.max(minHeight,(top-T.windowScreenInset*parentScale)/scale)}
+  frame:ClearAllPoints();frame:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",left/scale,top/scale)
+- M:CapturePosition()
+  self:RefreshResizeState()
+  self.resizeHandle:SetScript("OnUpdate",function()
+   UI:ResizeToCursor()
 diff --git a/addon/LycheeGroup_UI/Settings.lua b/addon/LycheeGroup_UI/Settings.lua
 index 74b9ee94bdd680d02fb59b5eca088c16852b304b..e17bfe0dd62183442b1586a3e86e7bffe7da9ef7 100644
 --- a/addon/LycheeGroup_UI/Settings.lua
