@@ -13,7 +13,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "13bdfc74c470c3881ad84ccbd8454a98b945eae9"
-VERSION = "1.3.2-forever.14"
+VERSION = "1.3.2-forever.16"
 MODULES = ("LycheeGroup", "LycheeGroup_Group", "LycheeGroup_Guide", "LycheeGroup_Notes", "LycheeGroup_UI")
 PATCH = ROOT / "tools" / "forever" / "port.patch"
 RETAIL_ONLY = (

@@ -1402,7 +1402,7 @@ index eb246d073ddeaa51ac38531bf0a690b4e3b90aa0..bcc63e1af437d8fc295c4eb3c897d106
 +## Notes-zhCN: 无限服组队与玩家记录。
  ## IconTexture: Interface\AddOns\LycheeGroup\Media\addon-logo.tga
 -## Version: 1.3.1
-+## Version: 1.3.2-forever.14
++## Version: 1.3.2-forever.16
  ## SavedVariables: LycheeGroupDB
  ## SavedVariablesPerCharacter: LycheeGroupPrefsDB
  ## OptionalDeps: EllesmereUI, EllesmereUIDataBars
@@ -2686,7 +2686,7 @@ index 6daa51686e0a8b8498f85601a37bcfe525cb1dbb..5c03824d7a66112e6b026b7528c8f10e
  ## Dependencies: LycheeGroup
  ## LoadOnDemand: 1
 -## Version: 1.3.1
-+## Version: 1.3.2-forever.14
++## Version: 1.3.2-forever.16
  ## SavedVariables: LycheeGroupGroupDB
  ## SavedVariablesPerCharacter: LycheeGroupCharacterDB
  Locale.lua
@@ -4132,7 +4132,7 @@ index 3defa3fb437c0057545f5dd98980503038171054..a45f5fbbbc77c5f56e0a309ad6d6af11
  ## Dependencies: LycheeGroup
  ## LoadOnDemand: 1
 -## Version: 1.3.1
-+## Version: 1.3.2-forever.14
++## Version: 1.3.2-forever.16
  Guide.lua
 -Bindings.lua
 -Interactions.lua
@@ -4198,7 +4198,7 @@ index 71af565c46d7d81f9044e33698f14fda173c8392..237aa6feada8bf03046b5c0a43703369
  ## Dependencies: LycheeGroup
  ## LoadOnDemand: 1
 -## Version: 1.3.1
-+## Version: 1.3.2-forever.14
++## Version: 1.3.2-forever.16
  ## SavedVariables: LycheeGroupNotesDB
  Locale.lua
  Notes.lua
@@ -4225,7 +4225,7 @@ index 2bdb9e552ab72ae5e7cab37863a85ebd6280715a..9eb08bb7e929d46a990d81d362d27dd0
  			else
  				-- 真正入组、登录恢复和新成员就绪走同一路径;重复事件不重置去重。
 diff --git a/addon/LycheeGroup_UI/Components.lua b/addon/LycheeGroup_UI/Components.lua
-index ab64256311b4e9677d6f1af663b7ebb627b5100c..fe1c89edd002e4a91426ff6f8e760c2a793ba5e8 100644
+index ab64256..f158457 100644
 --- a/addon/LycheeGroup_UI/Components.lua
 +++ b/addon/LycheeGroup_UI/Components.lua
 @@ -86,28 +86,37 @@ function UI:SetFactionIcon(icon,member)
@@ -4275,27 +4275,47 @@ index ab64256311b4e9677d6f1af663b7ebb627b5100c..fe1c89edd002e4a91426ff6f8e760c2a
   if member.specID and member.specID>0 then local name=Specializations:Get(member.specID);return name end
  end
  -- Search-result member decoration is product composition of ordinary images.
-@@ -146,22 +155,45 @@ function UI:UpdateMemberIconStyle(icon,visible)
+@@ -120,7 +129,9 @@ local function ApplyMemberDecoration(icon)
+  local visible=icon.memberDecorationVisible
+  local bordered=visible and addon:GetSetting("memberClassBorder") and color~=nil
+  local leader=visible and icon.memberIsLeader and addon:GetSetting("memberLeaderMark")
+- context:RoundIcon(icon,shape=="square" and T.media.."icon-mask.tga" or media.."-mask.tga")
++ if visible or not addon.isForever then
++  context:RoundIcon(icon,shape=="square" and T.media.."icon-mask.tga" or media.."-mask.tga")
++ end
+  local border=icon.memberBorder
+  if bordered and not border then border=C.Icon(icon:GetParent(),1);icon.memberBorder=border end
+  if border then
+@@ -146,22 +157,56 @@ function UI:UpdateMemberIconStyle(icon,visible)
   ApplyMemberDecoration(icon)
  end
  
 +local memberClassTexture="Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
 +local unknownMemberTexture="Interface\\Icons\\INV_Misc_QuestionMark"
-+local foreverClassTextures={}
-+for _,class in ipairs({
-+ "WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","DEATHKNIGHT","SHAMAN",
-+ "MAGE","WARLOCK","MONK","DRUID","DEMONHUNTER","EVOKER",
-+}) do
-+ foreverClassTextures[class]="Interface\\Icons\\ClassIcon_"..class:lower()
-+end
-+local function SetForeverMemberIcon(icon,texture)
-+ context:RoundIcon(icon)
++-- The Forever client uses these tiles for its raid class buttons. Keep the
++-- coordinates local because the shared constant is not always loaded.
++local foreverClassCoords={
++ WARRIOR={0,.25,0,.25},
++ MAGE={.25,.49609375,0,.25},
++ ROGUE={.49609375,.7421875,0,.25},
++ DRUID={.7421875,.98828125,0,.25},
++ HUNTER={0,.25,.25,.5},
++ SHAMAN={.25,.49609375,.25,.5},
++ PRIEST={.49609375,.7421875,.25,.5},
++ WARLOCK={.7421875,.98828125,.25,.5},
++ PALADIN={0,.25,.5,.75},
++}
++local function SetForeverMemberIcon(icon,texture,left,right,top,bottom)
 + icon:SetSnapToPixelGrid(false)
 + icon:SetTexelSnappingBias(0)
-+ icon:SetTexture(texture,nil,nil,"TRILINEAR")
-+ -- Independent class textures need no shared UV lookup.
++ icon:SetTexture(texture)
++ -- The slot can exist before it has a drawable portrait.
++ if not texture then return end
++ left,right,top,bottom=left or 0,right or 1,top or 0,bottom or 1
 + local crop=T.iconCrop
-+ icon:SetTexCoord(crop,1-crop,crop,1-crop)
++ local width,height=right-left,bottom-top
++ icon:SetTexCoord(left+width*crop,right-width*crop,top+height*crop,bottom-height*crop)
++ context:RoundIcon(icon)
 +end
  function UI:SetMemberIcon(icon,member)
 + local class=member and member.class
@@ -4307,7 +4327,9 @@ index ab64256311b4e9677d6f1af663b7ebb627b5100c..fe1c89edd002e4a91426ff6f8e760c2a
 + if _G.LycheeGroup.isForever then
 +  -- Forever uses the same class portraits for all members. Role badges and
 +  -- specialization labels have their own display paths.
-+  SetForeverMemberIcon(icon,member and (foreverClassTextures[class] or unknownMemberTexture))
++  local coords=foreverClassCoords[class]
++  if coords then SetForeverMemberIcon(icon,memberClassTexture,unpack(coords))
++  else SetForeverMemberIcon(icon,member and unknownMemberTexture) end
 +  return
 + end
   local spec=member and member.specID
@@ -4329,7 +4351,7 @@ index ab64256311b4e9677d6f1af663b7ebb627b5100c..fe1c89edd002e4a91426ff6f8e760c2a
  end
  
  -- Blizzard's Delve entrance backgrounds, Retail 12.1.5.70391.
-@@ -243,7 +275,8 @@ function UI:CreateRoleButton(parent,role,width,text,action)
+@@ -243,37 +288,66 @@ function UI:CreateRoleButton(parent,role,width,text,action)
   return button
  end
  local rosterRoleOrder={TANK=1,HEALER=2,DAMAGER=3}
@@ -4339,7 +4361,11 @@ index ab64256311b4e9677d6f1af663b7ebb627b5100c..fe1c89edd002e4a91426ff6f8e760c2a
   local sizeRef,gapRef=size or "rosterSize",gap or "rosterGap"
   size,gap=context:ResolveValue(sizeRef),context:ResolveValue(gapRef)
   local frame=CreateFrame("Frame",nil,parent);frame:SetSize(size*5+gap*4,size+1)
-@@ -253,27 +286,54 @@ function UI:CreateRoster(parent,size,gap)
+  frame.slots={};frame.counts={};frame.elementSlots={root=frame}
++ local portraitFactory=_G.LycheeGroup.isForever and C.Icon or C.GameIcon
+  for i=1,5 do
+-  local icon=C.GameIcon(frame,size);icon:SetPoint("TOPLEFT",(i-1)*(size+gap),0)
++  local icon=portraitFactory(frame,size);icon:SetPoint("TOPLEFT",(i-1)*(size+gap),0)
    local role=C.Icon(frame,T.rosterRoleSize);role:SetDrawLayer("OVERLAY",2);role:SetPoint("BOTTOMRIGHT",icon,"BOTTOMRIGHT",1,-1)
    frame.slots[i]={icon=icon,role=role};frame.elementSlots["member:"..i]=icon;frame.elementSlots["memberRole:"..i]=role
   end
@@ -5262,7 +5288,7 @@ index 9fedf4f037a3ce7bec4ca6929c33a434f86edb68..64a0aafe0400be03e84f61cbd73f5eb0
   UI:ElementList(self.buffList,"create.buffList","create","create.buff")
   if self.buffList then for _,row in ipairs(self.buffList.rows) do for _,cell in ipairs(row.cells) do UI:Element(cell,"create.buffFilter","create",cell,"create.buffFilter",cell.targetKey) end end end
 diff --git a/addon/LycheeGroup_UI/Find.lua b/addon/LycheeGroup_UI/Find.lua
-index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e6472b89b961 100644
+index c8cbd50..a139ee5 100644
 --- a/addon/LycheeGroup_UI/Find.lua
 +++ b/addon/LycheeGroup_UI/Find.lua
 @@ -5,8 +5,10 @@ local T,L,C,M = UI.Theme,UI.L,UI.C,UI.Motion
@@ -5789,7 +5815,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
  function P:BuildQuickFilters()
   self.quickFilters=CreateFrame("Frame",nil,self.applicationPanel);self.quickChoices={}
   for _,entry in ipairs({{"TANK","tankPresence"},{"HEALER","healerPresence"},{"DAMAGER","damagePresence"}}) do
-@@ -781,14 +855,14 @@ function P:BuildQuickFilters()
+@@ -781,14 +855,15 @@ function P:BuildQuickFilters()
   self.quickIdentity=C.Button(self.quickFilters,"",T.findQuickIdentityWidth,function(_,mouse)
    local mode=IdentityMode(state.filters)
    if mouse=="RightButton" then mode="any"
@@ -5799,23 +5825,63 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   end,{height=32,radius=8});self.quickIdentity:SetWidth(T.findQuickIdentityWidth)
   self.quickIdentity:RegisterForClicks("LeftButtonUp","RightButtonUp")
   C.SetFont(self.quickIdentity.label,13);self.quickIdentity.label:ClearAllPoints();C.SetPoint(self.quickIdentity.label,"LEFT",self.quickIdentity.label:GetParent(),"LEFT","findQuickIdentityLabelLeftX",0)
-  self.quickIdentityIcon=C.GameIcon(self.quickIdentity,T.findQuickIdentityIconWidth);C.Box(self.quickIdentityIcon,{width="findQuickIdentityIconWidth",height="findQuickIdentityIconHeight"});C.SetPoint(self.quickIdentityIcon,"LEFT",self.quickIdentityIcon:GetParent(),"LEFT","findQuickIdentityIconLeftX",0)
+- self.quickIdentityIcon=C.GameIcon(self.quickIdentity,T.findQuickIdentityIconWidth);C.Box(self.quickIdentityIcon,{width="findQuickIdentityIconWidth",height="findQuickIdentityIconHeight"});C.SetPoint(self.quickIdentityIcon,"LEFT",self.quickIdentityIcon:GetParent(),"LEFT","findQuickIdentityIconLeftX",0)
++ local portraitFactory=forever and C.Icon or C.GameIcon
++ self.quickIdentityIcon=portraitFactory(self.quickIdentity,T.findQuickIdentityIconWidth);C.Box(self.quickIdentityIcon,{width="findQuickIdentityIconWidth",height="findQuickIdentityIconHeight"});C.SetPoint(self.quickIdentityIcon,"LEFT",self.quickIdentityIcon:GetParent(),"LEFT","findQuickIdentityIconLeftX",0)
   self.quickIdentityFunnel=C.Icon(self.quickIdentity,T.findQuickIdentityFunnelWidth);C.Box(self.quickIdentityFunnel,{width="findQuickIdentityFunnelWidth",height="findQuickIdentityFunnelHeight"});self.quickIdentityFunnel:SetTexture("Interface\\AddOns\\LycheeGroup_UI\\Media\\filter-any.tga");C.SetPoint(self.quickIdentityFunnel,"LEFT",self.quickIdentityFunnel:GetParent(),"LEFT","findQuickIdentityFunnelLeftX",0)
 - UI.Tooltip:BindText(self.quickIdentity,Say("左键切换，避开与你同职业、同职业同职责或同专精的队伍。\n右键恢复不限。","Left-click to avoid groups with your class, class and role, or spec.\nRight-click to reset."))
 + UI.Tooltip:BindText(self.quickIdentity,forever and Say("按职业或职业与职责避开重复成员。\n右键恢复不限。","Exclude matching classes or class and role.\nRight-click to reset.") or Say("左键切换，避开与你同职业、同职业同职责或同专精的队伍。\n右键恢复不限。","Left-click to avoid groups with your class, class and role, or spec.\nRight-click to reset."))
   self.quickFilterItems={{frame=self.quickChoices.tankPresence.button},{frame=self.quickChoices.healerPresence.button},{frame=self.quickChoices.damagePresence.button},{frame=self.quickIdentity},{frame=self.quickLogic}}
   self.quickFilterOptions={width="content",gap=6,align="stretch"}
   self.quickFilterLayout=C.Row(self.quickFilters,self.quickFilterItems,self.quickFilterOptions)
-@@ -809,7 +883,7 @@ function P:SetIdentityFilter(mode)
+@@ -808,8 +883,15 @@ function P:SetIdentityFilter(mode)
+  state.filters.hideSameClassRole=mode=="classRole" or nil
   self:UpdateFilters()
  end
++local function SyncQuickIdentityPortrait(self,enabled)
++ self.quickIdentityIcon:SetShown(enabled);self.quickIdentityFunnel:SetShown(not enabled)
++ if not enabled or forever and (self.quickPlacement~="popup" or not self.filterPanel:IsShown()) then return end
++ local class=select(2,UnitClass("player"))
++ local spec=state.filters.hideSameSpec and A.Specializations:Player() or nil
++ UI:SetMemberIcon(self.quickIdentityIcon,{class=class,specID=spec})
++end
  local function SyncQuickFilterValues(self,seasonDungeon)
 - self.quickPlacement=seasonDungeon and (A:GetSetting("showImportantFilters") and "header" or "popup") or "none"
 + self.quickPlacement=seasonDungeon and (not forever and A:GetSetting("showImportantFilters") and "header" or "popup") or "none"
   local parent=self.quickPlacement=="header" and self.applicationPanel or self.importantFilters
   if self.quickFilters:GetParent()~=parent then
    self.quickFilters:Hide();UI.Tooltip:Hide();self.quickFilters:ClearAllPoints();self.quickFilters:SetParent(parent)
-@@ -909,7 +983,7 @@ local function MeasureQuickFilterMinimum(self,rowWidth)
+@@ -829,12 +911,7 @@ local function SyncQuickFilterValues(self,seasonDungeon)
+  local enabled=mode~="any"
+  UI:SetText(self.quickIdentity.label,mode=="class" and Say("同职过滤","Same class") or mode=="classRole" and Say("同职同责","Class + role") or mode=="specRole" and Say("专精+职责","Spec + role") or mode=="spec" and Say("专精过滤","Same spec") or Say("不限","Any"))
+  self.quickIdentity:SetActive(enabled)
+- self.quickIdentityIcon:SetShown(enabled);self.quickIdentityFunnel:SetShown(not enabled)
+- if enabled then
+-  local class=select(2,UnitClass("player"))
+-  local spec=state.filters.hideSameSpec and A.Specializations:Player() or nil
+-  UI:SetMemberIcon(self.quickIdentityIcon,{class=class,specID=spec})
+- end
++ SyncQuickIdentityPortrait(self,enabled)
+ end
+ function P:SyncQuickFilters(seasonDungeon)
+  SyncQuickFilterValues(self,seasonDungeon)
+@@ -846,6 +923,7 @@ function P:RefreshFilterPlacement()
+  if UI.page=="find" then UI:FitToScreen() end
+ end
+ function P:InvalidateApplicationControlMetrics()
++ if forever then return end
+  C.InvalidateTextMetrics(self.autoJoin.label);C.InvalidateTextMetrics(self.applicationSettings.label)
+ end
+ local function SettleApplicationControls(frame)
+@@ -855,6 +933,7 @@ local function SettleApplicationControls(frame)
+  UI:RefreshWindowSize()
+ end
+ function P:QueueApplicationControlSettle()
++ if forever then return end
+  -- Native metrics can change after hidden construction or a font update even
+  -- when the font tuple is unchanged. Resolve that once on the displayed frame.
+  if self.frame:IsVisible() and not UI.hiding then self.frame:SetScript("OnUpdate",SettleApplicationControls) end
+@@ -909,7 +988,7 @@ local function MeasureQuickFilterMinimum(self,rowWidth)
  end
  function P:LayoutQuickFilters()
   if not self.quickFilters then return end
@@ -5824,7 +5890,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   local height=MeasureQuickFilters(self)
   local filterWidth=C.ElementValue(self.filterToggle,"root","width",math.max(84,math.ceil(C.MeasureTextWidth(self.filterToggle.label))+42))
   self.filterToggle:SetWidth(filterWidth);self.filterToggle.label:SetWidth(filterWidth-42)
-@@ -927,6 +1001,14 @@ function P:LayoutQuickFilters()
+@@ -927,6 +1006,14 @@ function P:LayoutQuickFilters()
    for _,item in ipairs(self.quickFilterItems) do item.frame:SetHitRectInsets(0,0,0,0);item.frame:EnableMouse(true) end
   end
   self.quickFilterHeight=0
@@ -5839,7 +5905,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   local inline=self.quickPlacement=="header"
   local scope=inline and self.hasOtherApplications
   self.appsTitle:SetShown(not scope)
-@@ -963,7 +1045,7 @@ end
+@@ -963,7 +1050,7 @@ end
  function P:GetMinimumWidth()
   if not self.minimumMainWidth then return 0 end
   MeasureResultColumnMinimums(self)
@@ -5848,7 +5914,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   local railWidth=state.railCollapsed and T.findCollapsedSidebarWidth or T.findSidebarWidth
   return railWidth+T.contentGap+T.findContentInset*2+T.pageInset*2+mainMinimum
  end
-@@ -988,8 +1070,8 @@ function P:UpdateMemberLimit()
+@@ -988,8 +1075,8 @@ function P:UpdateMemberLimit()
   local catalog=UI:GetGroup().Catalog;local maximum=0
   for _,activity in ipairs(catalog:GetActivities(state.category)) do
    if catalog:Matches(activity,state.category,state.groupKey,state.difficultyID,state.tier,state.groupKeys) then
@@ -5859,7 +5925,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
     maximum=math.max(maximum,capacity)
    end
   end
-@@ -1017,14 +1099,16 @@ function P:ApplyFilterFields()
+@@ -1017,14 +1104,16 @@ function P:ApplyFilterFields()
    if raw~="" then
     local value=tonumber(raw)
     local members=key=="minMembers" or key=="maxMembers"
@@ -5879,7 +5945,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   UI:SetText(self.filterError,err or "");self:LayoutFilters()
   if err then return false end
   self:MarkPreferenceFields(table.concat(numericFilterKeys," "))
-@@ -1077,11 +1161,11 @@ function P:BuildFilters()
+@@ -1077,11 +1166,11 @@ function P:BuildFilters()
    local field=C.Number(body,T.findFieldWidth,T.findFieldHeight,function() P:ApplyFilterFields() end);C.Box(field,{width="findFieldWidth",height="findFieldHeight"});field.box:SetMaxLetters(5)
    field:SetPlaceholder(key:sub(1,3)=="min" and Say("最低","Min") or Say("最高","Max"));self.filterFields[key]=field
   end
@@ -5893,7 +5959,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   self.roleChoice=C.Choice(body,T.findRoleChoiceWidth,{{value=false,label=L.anyRole},{value="TANK",label=L.tank},{value="HEALER",label=L.healer},{value="DAMAGER",label=L.damage}},function(value) state.filters.neededRole=value or nil;P:MarkPreferenceFields("neededRole",true);P:UpdateFilters() end);self.roleChoice:SetWidth(T.findRoleChoiceWidth)
   self.hideZeroScore=C.Check(body,Say("过滤队长 0 分队伍","Hide 0-score leaders"),function(value) state.filters.hideZeroScore=value or nil;P:MarkPreferenceFields("hideZeroScore",true);P:UpdateFilters() end)
   C.Box(self.hideZeroScore,{width="findHideZeroScoreWidth",height="findHideZeroScoreHeight"});C.SetFont(self.hideZeroScore.label,14);C.SetLineHeight(self.hideZeroScore.label,20,true)
-@@ -1101,7 +1185,11 @@ function P:BuildFilters()
+@@ -1101,7 +1190,11 @@ function P:BuildFilters()
   self.filterError=C.Text(f,"",13,"warning",T.findFilterErrorWidth);self.filterError:SetWidth(T.findFilterErrorWidth);C.SetLineHeight(self.filterError,20,true)
   self.filterDone=C.Button(f,Say("完成","Done"),T.findFilterDoneWidth,function() if P:ApplyFilterFields() then P:SetFiltersOpen(false) end end,{height=34});self.filterDone:SetWidth(T.findFilterDoneWidth);self.filterDone:SetPrimary(true)
   self.filterRanges={}
@@ -5906,7 +5972,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
    local group=CreateFrame("Frame",nil,body)
    entry[2]:SetParent(group);entry[3]:SetParent(group)
    self.filterRanges[entry[1]]={id=entry[4],frame=group,low=entry[2],high=entry[3]}
-@@ -1120,7 +1208,8 @@ function P:LayoutFilters()
+@@ -1120,7 +1213,8 @@ function P:LayoutFilters()
   local expanded=self.importantFilters:IsShown()
   local padding=T.findFilterPadding
   local labelWidth,minimum=0,0
@@ -5916,7 +5982,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   for _,field in pairs(self.filterFields) do minimum=math.max(minimum,C.MeasureTextWidth(field.placeholder)) end
   local gridWidth=labelWidth+16+(minimum+T.editInset*2)*2+8
   local quickHeight=MeasureQuickFilters(self)
-@@ -1166,7 +1255,8 @@ function P:LayoutFilters()
+@@ -1166,7 +1260,8 @@ function P:LayoutFilters()
     Hit(self.quickIdentity,roleTop,controlHeight)
     self.quickFilters:SetSize(w,roleTop+controlHeight);self.importantFilters:SetHeight(roleTop+controlHeight)
     y=y+roleTop+controlHeight+T.findFilterGroupGap
@@ -5926,7 +5992,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
     Label(self.roleLabel,w);Place(self.roleLabel,0,y);y=y+self.roleLabel:GetHeight()+6
     self.roleChoice:SetSize(w,fieldHeight);Place(self.roleChoice,0,y);Hit(self.roleChoice,y,fieldHeight);y=y+fieldHeight+T.findFilterGroupGap
    end
-@@ -1179,7 +1269,7 @@ function P:LayoutFilters()
+@@ -1179,7 +1274,7 @@ function P:LayoutFilters()
    y=y+headingHeight+12
    local rangeX=labelWidth+16
    local rangeWidth=w-rangeX
@@ -5935,7 +6001,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
      Label(label,labelWidth);Place(label,0,y+(fieldHeight-label:GetHeight())/2)
      local top=y;local range=self.filterRanges[label]
      range.frame:SetSize(rangeWidth,fieldHeight);Place(range.frame,rangeX,top)
-@@ -1192,7 +1282,7 @@ function P:LayoutFilters()
+@@ -1192,7 +1287,7 @@ function P:LayoutFilters()
      end
      y=y+fieldHeight+12
    end
@@ -5944,7 +6010,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
     y=y+4
     for _,toggle in ipairs({self.hideZeroScore,self.requireBloodlust}) do
      Label(toggle.label,w-toggle.track:GetWidth()-16)
-@@ -1251,19 +1341,23 @@ end
+@@ -1251,19 +1346,23 @@ end
  function P:UpdateFilterSummary()
   local filters=state.filters
   local count=(filters.minMembers or filters.maxMembers) and 1 or 0
@@ -5970,7 +6036,15 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   local changed=self.filterStatus:GetText()~=text
   UI:SetText(self.filterStatus,text)
   -- Opening already resolves the complete final geometry. Streaming results
-@@ -1345,7 +1439,15 @@ function P:BuildPicker()
+@@ -1277,6 +1376,7 @@ function P:SetFiltersOpen(open)
+  if self.filtersOpen and not wasOpen then UI:StopTableDrags();self:SyncFilterFields();self:LayoutFilters() end
+  if not self.filtersOpen then M:FinishPlacement(self.filterPanel) end
+  self.filterPanel:SetShown(self.filtersOpen);self:ClosePicker();UI.Tooltip:Hide()
++ if forever and self.filtersOpen and not wasOpen then SyncQuickIdentityPortrait(self,IdentityMode(state.filters)~="any") end
+  UI:FitToScreen()
+  self.filterToggle:SetActive(self.filtersOpen);self.filterChevron:SetRotation(self.filtersOpen and math.pi or 0);self.filterChevron:SetVertexColor(unpack(self.filtersOpen and T.accent or T.muted))
+  if self.filtersOpen and not wasOpen then M:Reveal(self.filterPanel,"TOPRIGHT",UI.frame,"TOPRIGHT",-T.findFilterWindowInset,-T.findFilterWindowTop,T.findFilterMotionOffset,0,T.findFilterMotionDuration) end
+@@ -1345,7 +1445,15 @@ function P:BuildPicker()
    P:RefreshPicker();P:UpdateFilters(true)
   end,{variant="compact",selectionFill=false}) end
   self.activities=C.List(f,T.findActivitiesWidth,T.findActivitiesHeight,48,function(key)
@@ -5987,7 +6061,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
    state.groupKeys=nil;P.draftGroupKeys=nil
    state.groupKey=key~=0 and key or nil
    local valid=not state.difficultyID
-@@ -1365,10 +1467,18 @@ function P:BuildPicker()
+@@ -1365,10 +1473,18 @@ function P:BuildPicker()
     local key,selected=row.key,P.draftGroupKeys
     local current=key and button.targetKey==key and row._hitVisible and button:IsVisible() and selected
     if not current or cancelled or pressed and (pressed~=key or not P.activities.clip:IsMouseOver()) then
@@ -6007,7 +6081,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
    row.multiSelect:HookScript("OnMouseDown",function(button,mouse)
     button.pressedGroupKey=row.key
     button.groupPressCancelled=mouse~="LeftButton" or not row._hitVisible or not P.activities.clip:IsMouseOver()
-@@ -1389,16 +1499,40 @@ function P:BuildPicker()
+@@ -1389,16 +1505,40 @@ function P:BuildPicker()
    row.seasonScore:SetPoint("LEFT",row.seasonLevelSection,"RIGHT",9,0)
    row.seasonBadge:SetPoint("RIGHT",row.multiSelect,"LEFT",-8,0);row.seasonBadge:Hide()
   end)
@@ -6052,7 +6126,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   f:HookScript("OnHide",function()
    P:StopPickerScores()
    for _,row in ipairs(P.activities.rows) do CancelGroupChoicePress(row.multiSelect) end
-@@ -1406,11 +1540,15 @@ function P:BuildPicker()
+@@ -1406,11 +1546,15 @@ function P:BuildPicker()
   f:Hide()
  self:RegisterBuildPickerElements()
   end
@@ -6071,7 +6145,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   if M.placements[self.picker] then M:Reveal(self.picker,"TOPLEFT",self.rail,"TOPRIGHT",T.findPickerGap,-y,0,T.findPickerMotionOffset,T.findPickerMotionDuration)
   elseif self.pickerY~=y then self.picker:SetPoint("TOPLEFT",self.rail,"TOPRIGHT",T.findPickerGap,-y) end
   self.pickerY=y
-@@ -1423,17 +1561,84 @@ function P:ClosePicker()
+@@ -1423,17 +1567,84 @@ function P:ClosePicker()
    self.restoringChoice=true;self:RefreshPicker()
    if self.unsub then self:UpdateFilters() end
   end
@@ -6161,7 +6235,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   for _,activity in ipairs(catalog:GetActivities(state.category)) do
    if activity.isMythicPlusActivity and activity.difficultyID==state.difficultyID and (not state.tier or catalog:GetActivityTier(activity)==state.tier) then keys[catalog:GetGroupKey(state.category,activity)]=true end
   end
-@@ -1442,8 +1647,17 @@ end
+@@ -1442,8 +1653,17 @@ end
  function P:RefreshPicker()
   if self.refreshingPicker then return end
   local cat=Category()
@@ -6181,7 +6255,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   local tierName=state.tier and UI:GetGroup().Catalog:GetTierName(state.tier)
   if cat.id==121 and state.tier then
    local valid=false;for _,item in ipairs(self:TierItems()) do if item.value==state.tier then valid=true;break end end
-@@ -1451,18 +1665,25 @@ function P:RefreshPicker()
+@@ -1451,18 +1671,25 @@ function P:RefreshPicker()
   end
   if not tierName then state.tier=nil end
   local diffs,seen={{id=false,name=L.all}},{}
@@ -6214,7 +6288,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   end
   if state.groupKeys and not next(state.groupKeys) then state.groupKeys=nil;state.browseReady=false end
   if not multiGroups then self.draftGroupKeys=nil end
-@@ -1476,7 +1697,20 @@ function P:RefreshPicker()
+@@ -1476,7 +1703,20 @@ function P:RefreshPicker()
   self:SyncPickerScores()
   if multiGroups and not self.draftGroupKeys then
    self.draftGroupKeys=CopyGroupKeys(state.groupKeys) or {}
@@ -6236,7 +6310,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   end
   UI:SetText(self.picker.title,cat.name)
   self.tierChoice:SetShown(useTiers);self.tierChoice:SetValue(state.tier or false,tierName or Say("全部资料片","All expansions"))
-@@ -1486,12 +1720,26 @@ function P:RefreshPicker()
+@@ -1486,12 +1726,26 @@ function P:RefreshPicker()
   local total=0
   for i,d in ipairs(diffs) do local button=self.difficultyButtons[i];if button then C.RekeyElement(button,d.id or "any");UI:SetText(button.label,d.name);button.textWidth=FitText(button.label);button.optionWidth=C.ElementValue(button,"root","width",button.textWidth+20);total=total+button.optionWidth end end
   wipe(self.activityIDs);wipe(self.activityMap)
@@ -6265,7 +6339,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   local gutter=contentHeight>listHeight and C.listRightInset or 0
   local scoreMenuWidth=0
   self.pickerLevelWidth,self.pickerScoreWidth=nil,nil
-@@ -1526,16 +1774,37 @@ function P:RefreshPicker()
+@@ -1526,16 +1780,37 @@ function P:RefreshPicker()
   if not chooseDifficulty then self.difficultySelection:Clear() end
   if chooseDifficulty then top=top+48 end
   self.activities:SetGutter(gutter)
@@ -6309,7 +6383,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
    local showScore=self.pickerScoreService and selectable
    row.seasonBadge:SetShown(showScore or false)
    row.seasonLevel:SetShown(showScore or false);row.seasonScore:SetShown(showScore or false)
-@@ -1550,9 +1819,10 @@ function P:RefreshPicker()
+@@ -1550,9 +1825,10 @@ function P:RefreshPicker()
     row.title:SetWidth(math.max(1,row:GetWidth()-48-12-row.seasonBadge:GetWidth()-8-row.multiSelect:GetWidth()-6))
    else
     UI:SetText(row.seasonLevel,"");UI:SetText(row.seasonScore,"")
@@ -6321,7 +6395,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   self:PositionPicker()
  UI:ApplyElementScope("find")
   self.refreshingPicker=nil
-@@ -1563,7 +1833,7 @@ local function AvailableCategory(key)
+@@ -1563,7 +1839,7 @@ local function AvailableCategory(key)
    if cat.key==key then return key end
    first=first or cat.key;if cat.season then season=season or cat.key end
   end
@@ -6330,7 +6404,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
  end
  local ChangeCategory
  function P:RefreshCategories()
-@@ -1580,19 +1850,20 @@ function P:RefreshCategories()
+@@ -1580,19 +1856,20 @@ function P:RefreshCategories()
   self.seasonCategories:SetItems(self.seasonIDs,RenderCategory);self.categories:SetItems(self.catIDs,RenderCategory)
  end
  ChangeCategory=function(self,key)
@@ -6355,7 +6429,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
     UI.Native:UseLeaderSearch()
     self.search.box=self.previewSearchBox;self.previewSearchBox:Show();self.previewSearchBox:SetText("")
    end
-@@ -1601,16 +1872,21 @@ ChangeCategory=function(self,key)
+@@ -1601,16 +1878,21 @@ ChangeCategory=function(self,key)
   return changed
  end
  function P:SelectCategory(key,row)
@@ -6380,7 +6454,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
  end
  function P:RememberCategory()
   if not A:GetSetting("rememberFilters") then return end
-@@ -1620,8 +1896,8 @@ function P:RememberCategory()
+@@ -1620,8 +1902,8 @@ function P:RememberCategory()
   prefs.groupKeys=CopyGroupKeys(choice.groupKeys)
   prefs.selected=choice.selected==true
   prefs.minLevel,prefs.maxLevel=nil,nil
@@ -6391,7 +6465,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   prefs.tankPresence,prefs.healerPresence,prefs.damagePresence=state.filters.tankPresence,state.filters.healerPresence,state.filters.damagePresence
   prefs.hideZeroScore=state.filters.hideZeroScore
   prefs.hideSameSpec=state.filters.hideSameSpec
-@@ -1631,6 +1907,10 @@ function P:RememberCategory()
+@@ -1631,6 +1913,10 @@ function P:RememberCategory()
   prefs.roleMatchAny=state.filters.roleMatchAny
   for _,key in ipairs(numericFilterKeys) do prefs[key]=state.filters[key] end
   prefs.social=state.social;prefs.sort=state.categorySort
@@ -6402,7 +6476,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
  end
  function P:RestoreCategory(prefs)
   NormalizeIdentity(prefs)
-@@ -1638,9 +1918,9 @@ function P:RestoreCategory(prefs)
+@@ -1638,9 +1924,9 @@ function P:RestoreCategory(prefs)
   state.groupKey,state.tier,state.difficultyID=prefs.groupKey,prefs.tier,prefs.difficultyID
   state.groupKeys=CopyGroupKeys(prefs.groupKeys)
   state.confirmedChoice=ChoiceSnapshot(prefs);self.restoringChoice=true
@@ -6415,7 +6489,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
    prefs.tankPresence=prefs.tankPresence or prefs.neededRole=="TANK" and "missing" or nil
    prefs.healerPresence=prefs.healerPresence or prefs.neededRole=="HEALER" and "missing" or nil
    prefs.damagePresence=prefs.damagePresence or (prefs.needsDamage or prefs.neededRole=="DAMAGER") and "missing" or nil
-@@ -1651,17 +1931,23 @@ function P:RestoreCategory(prefs)
+@@ -1651,17 +1937,23 @@ function P:RestoreCategory(prefs)
   state.filters.tankPresence=seasonDungeon and prefs.tankPresence or nil
   state.filters.healerPresence=seasonDungeon and prefs.healerPresence or nil
   state.filters.damagePresence=seasonDungeon and prefs.damagePresence or nil
@@ -6442,7 +6516,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   state.categorySort=prefs.sort
   state.filters.sort=state.categorySort or A:GetSetting("defaultSort")
   self.loading=nil
-@@ -1705,6 +1991,13 @@ function P:RefreshPreferences(changes)
+@@ -1705,6 +1997,13 @@ function P:RefreshPreferences(changes)
  end
  local function SyncSearchInputMode(self)
   if not self.search or not self.searchModeToggle then return false end
@@ -6456,7 +6530,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   local wantsNative=state.searchMode=="group"
   self.searchModeToggle:Show()
   self.searchModeToggle:SetActive(state.searchMode=="leader")
-@@ -1730,9 +2023,15 @@ function P:SyncSearchInputMode()
+@@ -1730,9 +2029,15 @@ function P:SyncSearchInputMode()
   return available
  end
  function P:SetSearchMode(mode)
@@ -6473,7 +6547,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   state.searchMode=mode
   if not UI.preview then
    if mode=="leader" then
-@@ -1754,23 +2053,25 @@ function P:UpdateFilters(reset)
+@@ -1754,23 +2059,25 @@ function P:UpdateFilters(reset)
   local filters=state.filters;local cat=Category();local keys=false
   self:UpdateMemberLimit()
   if cat.id==2 then for _,activity in ipairs(UI:GetGroup().Catalog:GetActivities(state.category)) do if activity.isMythicPlusActivity and (not state.groupKey or UI:GetGroup().Catalog:GetGroupKey(state.category,activity)==state.groupKey) and (not state.difficultyID or activity.difficultyID==state.difficultyID) and (not state.tier or UI:GetGroup().Catalog:GetActivityTier(activity)==state.tier) then keys=true;break end end end
@@ -6506,7 +6580,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   self:UpdateFilterSummary()
   SyncQuickFilterValues(self,seasonDungeon)
   local layout=seasonDungeon and "presence" or keys and "needed" or "basic"
-@@ -1783,7 +2084,13 @@ function P:UpdateFilters(reset)
+@@ -1783,7 +2090,13 @@ function P:UpdateFilters(reset)
   local name=group and group.name or state.browseReady and AllActivitiesLabel(cat) or cat.name
   if state.groupKeys then
    local catalog=UI:GetGroup().Catalog;local names={};local selected
@@ -6521,7 +6595,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
    if #names==1 then name=selected.name elseif #names>1 then name=table.concat(names,"·") end
   end
   if state.difficultyID then name=name.."  ·  "..(GetDifficultyInfo(state.difficultyID) or L.unknown) end
-@@ -1817,13 +2124,19 @@ function P:SavePrefs()
+@@ -1817,13 +2130,19 @@ function P:SavePrefs()
   if not A:GetSetting("rememberFilters") then return end
   self:RememberCategory()
   prefs.category=state.category;prefs.categoryPrefs=state.categoryPrefs;prefs.social=state.social
@@ -6543,7 +6617,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   state.filters.hideZeroScore,state.filters.hideSameSpec,state.filters.hideSameClass=nil,nil,nil
   state.filters.hideSameClassRole,state.filters.requireBloodlust=nil,nil
   self.loading=true;self.fMinMembers.box:SetText("");self.fMembers.box:SetText("");self.roleChoice:SetValue(false,L.anyRole);state.filters.tankPresence,state.filters.healerPresence,state.filters.damagePresence=nil,nil,nil;state.filters.roleMatchAny=nil;for _,key in ipairs(numericFilterKeys) do state.filters[key]=nil end;self:SyncFilterFields();state.social=nil;self.socialChoice:SetValue(false,Say("全部关系","All relations"));self.loading=nil;self:UpdateFilters()
-@@ -1833,7 +2146,7 @@ function P:OnSearchTextChanged(box,changed)
+@@ -1833,7 +2152,7 @@ function P:OnSearchTextChanged(box,changed)
   self.searchHint:SetShown(empty);self.searchClear:SetShown(not empty)
   if changed and not self.loading then
    state.personKey=nil
@@ -6552,7 +6626,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   end
  end
  function P:OnSearchInputLost()
-@@ -1842,6 +2155,7 @@ function P:OnSearchInputLost()
+@@ -1842,6 +2161,7 @@ function P:OnSearchInputLost()
  end
  function P:ClearSearch()
   if not self:EnsureSearchInput() then return end
@@ -6560,7 +6634,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   if UI.preview or state.searchMode=="leader" then self.previewSearchBox:SetText("");if not UI.preview then C_LFGList.ClearSearchTextFields() end
   else UI.Native:ClearSearch() end
   state.personKey=nil;self:DoSearch()
-@@ -1851,10 +2165,9 @@ local function SearchCurrentFilters(self)
+@@ -1851,10 +2171,9 @@ local function SearchCurrentFilters(self)
   if state.groupKey or state.groupKeys or state.difficultyID or state.tier then
    local catalog=UI:GetGroup().Catalog;activityIDs={}
    for _,activity in ipairs(catalog:GetActivities(state.category)) do
@@ -6574,7 +6648,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
    end
   end
   local mode=UI.preview and "preview" or state.searchMode
-@@ -1871,7 +2184,9 @@ function P:DoSearch(keepPicker)
+@@ -1871,7 +2190,9 @@ function P:DoSearch(keepPicker)
   SearchCurrentFilters(self)
  end
  function P:SetStatus(message)
@@ -6585,7 +6659,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   self:LayoutResults()
  end
  function P:LayoutResults()
-@@ -1899,7 +2214,15 @@ function P:LayoutResults()
+@@ -1899,7 +2220,15 @@ function P:LayoutResults()
  end
  function P:ReadSearchState()
   local status=UI:GetGroup():GetSearchState();local busy=state.browseReady and (status=="searching" or status=="waiting")
@@ -6602,7 +6676,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   if self.busyState~=busy then M:Waiting(self.busyIcon,busy);self.busyState=busy end
   local message=self.searchError or state.browseReady and (status=="failed" or busy) and UI:GetGroup():GetSearchError() or ""
   if self.emptyPanel:IsShown() and self.emptyHelp:GetText()==message then message="" end
-@@ -1907,6 +2230,7 @@ function P:ReadSearchState()
+@@ -1907,6 +2236,7 @@ function P:ReadSearchState()
   self:SetStatus(message)
  end
  function P:RefreshApplications()
@@ -6610,9 +6684,12 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   if UI.hiding or not self.frame:IsVisible() then return end
   wipe(state.apps);wipe(state.appIDs);local cat=Category();local categoryCount=0
   for _,app in ipairs(UI:GetGroup():GetApplications()) do
-@@ -1963,51 +2287,73 @@ function UI:ShowApplicationLimit()
+@@ -1961,53 +2291,74 @@ function UI:ShowApplicationLimit()
+  if self.page~="find" or not P.frame or not P.frame:IsShown() then A:Open("find",{applicationLimit=true})
+  else P:ShowApplicationLimit() end
  end
- function P:RefreshResults(refreshTooltip)
+-function P:RefreshResults(refreshTooltip)
++function P:RefreshResults(refreshTooltip,incremental)
   M:Stop(self)
 - local tooltipResultID=self.pendingTooltipResultID;self.pendingTooltipResultID=nil
 + local changedIDs=self.pendingResultIDs;self.pendingResultIDs=nil
@@ -6626,8 +6703,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
 - self:RefreshApplications();local ids=self:SortResultIDs(state.browseReady and UI:GetGroup():GetResults() or {});self.results:SetItems(ids,RenderResult);UI:SetText(self.resultCount,Say("%d 支队伍","%d groups"):format(#ids))
 + if not forever then self:RefreshApplications() end
 + local ids=self:SortResultIDs(state.browseReady and UI:GetGroup():GetResults() or {})
-+ -- The bundled LycheeUI repaints visible rows through its two-argument SetItems interface.
-+ self.results:SetItems(ids,RenderResult)
++ self.results:SetItems(ids,RenderResult,forever and incremental and changedIDs or nil)
 + UI:SetText(self.resultCount,(forever and Say("%d 条结果","%d results") or Say("%d 支队伍","%d groups")):format(#ids))
   self.filteredResultCount=#ids;self:UpdateFilterResultSummary()
 - self:RefreshDeclineState(ids)
@@ -6673,7 +6749,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   self:ReadSearchState()
  end
 -local function RefreshPendingResults() P:RefreshResults();return true end
-+local function RefreshPendingResults() P:RefreshResults(false);return true end
++local function RefreshPendingResults() P:RefreshResults(false,true);return true end
 +function P:Whisper(id,guid,leader)
 + if UI.preview then return end
 + local ok,err=UI:GetGroup():WhisperResult(id,guid,leader)
@@ -6695,7 +6771,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   local enabled=UI.Application:IsAutoApplyEnabled()
   self.autoApply:SetValue(enabled)
   UI:SetText(self.applicationSettings.label,L.applicationSettings)
-@@ -2023,13 +2369,13 @@ function P:LayoutListRows()
+@@ -2023,13 +2374,13 @@ function P:LayoutListRows()
   local descriptionHeight=math.max(T.findRowDescriptionHeight,T.findDescriptionMinHeight,first.description:GetLineHeight()+first.description:GetSpacing())
   local activityHeight=first.meta:GetLineHeight()+first.meta:GetSpacing()
   local scale=T.findMemberBaseScale*T.findMemberScaleAdjustment*MemberIconScale()
@@ -6712,7 +6788,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
    row.meta:SetHeight(activityHeight);row.description:SetHeight(descriptionHeight)
    LayoutResultRow(row)
   end
-@@ -2042,14 +2388,14 @@ function P:LayoutListRows()
+@@ -2042,14 +2393,14 @@ function P:LayoutListRows()
  end
  local function PrepareFontLayout(self)
   FitText(self.autoJoin.label)
@@ -6729,7 +6805,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   FitText(self.autoJoin.label)
   SyncApplicationSettings(self)
   self:LayoutApplicationControls()
-@@ -2087,12 +2433,34 @@ function P:OnResultSelect(id,button,row)
+@@ -2087,12 +2438,34 @@ function P:OnResultSelect(id,button,row)
   ClearResultClick()
   if button=="LeftButton" and row and row.key==id and row:IsVisible() and row._hitVisible and not UI.hiding then
    local record=Record(id)
@@ -6765,7 +6841,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   local applications=UI:GetGroup().Applications;local active=applications:IsActive(id);local application=UI:GetGroup():GetApplication(id);local invited=application and application.status=="invited"
   UI:OpenMenu(anchor,{{value="apply",label=invited and Say("已收到邀请","Invited") or active and L.cancelApplication or L.editAndApply,disabled=active and not applications:CanCancel(id)},{value="whisper",label=Say("与队长密聊","Whisper leader"),disabled=UI.preview~=nil or not r.leaderName},{value="copy",label=Say("复制队长名称","Copy leader name"),disabled=UI.preview~=nil or not r.leaderName},{value="blockTitle",label=Say("屏蔽相同标题队伍","Block groups with this title"),disabled=r.name==nil},{value="block",label=Say("荔枝笔记：拉黑","Player Notes: Block"),disabled=UI.preview~=nil or not r.leaderKey}},function(action)
    local target=Record(id);if not target then return end
-@@ -2180,7 +2548,8 @@ function P:Enter(context)
+@@ -2180,7 +2553,8 @@ function P:Enter(context)
   end
   if context and context.leaderKey then
    self.loading=true
@@ -6775,7 +6851,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
    self.loading=nil;state.personKey=context.leaderKey
   end
   if not self.unsub then self.unsub=UI:GetGroup():Subscribe(function(kind,id)
-@@ -2188,14 +2557,13 @@ function P:Enter(context)
+@@ -2188,14 +2562,13 @@ function P:Enter(context)
    if kind=="activities" then P:RefreshCategories();P:RefreshPicker();P:UpdateFilters()
    elseif kind=="applicationCancelled" then P:OnApplicationCancelled(id)
    elseif kind=="result" or kind=="results" and type(id)=="table" then
@@ -6796,7 +6872,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
    elseif kind=="relations" then P:RefreshResults(true)
    elseif kind=="search" then P:RefreshSearchState()
    elseif kind=="results" or kind=="applications" then P:RefreshResults(true) end
-@@ -2204,6 +2572,10 @@ function P:Enter(context)
+@@ -2204,6 +2577,10 @@ function P:Enter(context)
   self:OnSearchTextChanged(self.search.box)
   if context and context.applicationID then self.appList:Select(context.applicationID,true) end
   if context and context.applicationLimit then self:ShowApplicationLimit() end
@@ -6807,7 +6883,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   local searchState=UI:GetGroup():GetSearchState()
   if context and context.leaderKey or UI:GetGroup().Search.abandoned or searchState=="idle" or searchState~="searching" and UI:GetGroup().Search.categoryKey~=state.category then
    if state.browseReady and self.searchAvailable then self:ClosePicker();UI.Tooltip:Hide();SearchCurrentFilters(self) end
-@@ -2215,14 +2587,14 @@ function P:Leave()
+@@ -2215,14 +2592,14 @@ function P:Leave()
   self.frame:SetScript("OnUpdate",nil)
   self.resultsHeader:StopDrag(false);self.applicationHeader:StopDrag(false)
   self:FinishSidebar()
@@ -6824,7 +6900,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   if self.activitySortRanks then wipe(self.activitySortRanks) end
   self.activitySortGroups=nil
   state.showGlobal=nil
-@@ -2232,7 +2604,7 @@ end
+@@ -2232,7 +2609,7 @@ end
  -- Preview owns a separate page state; real preferences are restored on exit.
  function P:BeginPreview(provider)
   self.liveState={state=state}
@@ -6833,7 +6909,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   self.loaded,self.restoredInitial=nil,nil
   self.preferenceSnapshot,self.preferenceFields,self.persistCategory=nil,nil,nil
  end
-@@ -2255,7 +2627,7 @@ end
+@@ -2255,7 +2632,7 @@ end
  
  
  function P:RegisterBuildElements()
@@ -6842,7 +6918,7 @@ index c8cbd50577b8513d2b051d6b24ed862a8eb32eb2..f3cf0fc4633663a89aad7c607ce5e647
   -- Native leases have their own identity and owner; the shell never owns box.
   UI:Element(self.search,"find.search","find",{root=self.search,surface=self.search.fill,hover=self.search.hover,focus=self.search.focus,icon=self.searchIcon})
   UI:Element(self.previewSearchBox,"find.searchInput","find")
-@@ -2281,7 +2653,7 @@ UI:ElementFields(self,"find","filterPanel filterScrim filterTitle filterClose fi
+@@ -2281,7 +2658,7 @@ UI:ElementFields(self,"find","filterPanel filterScrim filterTitle filterClose fi
  end
  
  function P:RegisterBuildPickerElements()
@@ -7075,7 +7151,7 @@ index 7c376a4fc7b104253fafb14643f92fc85f61673d..87c21adf00470c9e72f7dc286ac62c95
  ## Dependencies: LycheeGroup
  ## LoadOnDemand: 1
 -## Version: 1.3.1
-+## Version: 1.3.2-forever.14
++## Version: 1.3.2-forever.16
  Locale.lua
  Theme.lua
  Motion.lua
