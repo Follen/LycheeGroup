@@ -3,3 +3,5 @@ addon/LycheeGroup/Libs/LycheeUI/*.lua text eol=lf
 addon/LycheeGroup/Libs/LycheeUI/embeds.xml text eol=lf
 addon/LycheeGroup/Libs/LycheeUI/.lock text eol=lf
 addon/LycheeGroup/Libs/LycheeUI/Media/** -text
+
+tools/forever/port.patch text eol=lf

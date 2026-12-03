@@ -40,6 +40,16 @@ See the [product document](Product.md) for implementation and verification cover
 
 3. Start or restart the game, enable Lychee LFG in the addon list, and type `/lg` to open it.
 
+### World of Warcraft Forever (China)
+
+Forever 1.60.1 (Interface `16001`) uses a separate build. From the repository root, run the following command with Python 3 and Git.
+
+```sh
+python tools/Build-Forever.py --output dist/LycheeGroup-Forever.zip
+```
+
+Extract the five addon folders into `World of Warcraft/_forever_/Interface/AddOns/`. Type `/lg` to open Lychee LFG. Double-click a result to whisper its leader.
+
 ## Commands
 
 | Command | Action |

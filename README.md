@@ -40,6 +40,16 @@
 
 3. 启动或重启游戏，在插件列表中启用荔枝组队，输入 `/lg` 打开。
 
+### 国服无限服
+
+无限服 1.60.1（Interface `16001`）使用独立构建。在此仓库根目录用 Python 3 和 Git 生成安装包：
+
+```sh
+python tools/Build-Forever.py --output dist/LycheeGroup-Forever.zip
+```
+
+将 ZIP 中的五个插件目录解压到 `World of Warcraft/_forever_/Interface/AddOns/`。输入 `/lg` 打开，双击搜索结果可密语队长。
+
 ## 常用命令
 
 | 命令 | 操作 |
