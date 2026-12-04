@@ -95,28 +95,34 @@ do
   [2962]="delve-entrance-background-atal-aman",[2963]="delve-entrance-background-the-grudge-pit",
   [2964]="delve-entrance-background-gulf-of-memory",[3003]="delve-entrance-background-the-darkway",
   [2965]="delve-entrance-background-sunkiller-sanctum",[2979]="delve-entrance-background-shadowguard-point",
+  [3038]="delve-entrance-background-ulatek02",[3077]="delve-entrance-background-ulatek01",
+  [3079]="delve-entrance-background-nemesis",
  }
  local requested,journalQueries,atlasReady=nil,0,true
  C_Texture.GetAtlasInfo=function(name)
   requested=name
   if atlasReady then return {file=7291407,width=584,height=384,leftTexCoord=.25,rightTexCoord=.25+584/2048,topTexCoord=.5,bottomTexCoord=.5+384/2048} end
  end
- C_EncounterJournal.GetInstanceForGameMap=function(map) journalQueries=journalQueries+1;if map==99999 or map==3038 then return 12 end end
+ C_EncounterJournal.GetInstanceForGameMap=function(map) journalQueries=journalQueries+1;if map==99999 or map==2679 then return 12 end end
  EJ_GetInstanceInfo=function() return "Native dungeon",nil,nil,67890,nil,12345 end
  local icon=U.C.GameIcon(UIParent,32)
- for map,atlas in pairs(expected) do U:SetActivityIcon(icon,{mapID=map,categoryID=121});T.eq(requested,atlas) end
- T.eq(icon:GetTexture(),7291407,"Delve thumbnail resolves the native entrance sheet")
- T.near(icon.texCoords[1],.2603125,.000001,"scene crop retains the atlas member's horizontal origin")
- T.near(icon.texCoords[2],.4115625,.000001,"the right-hand parchment panel stays outside the thumbnail")
- T.near(icon.texCoords[3],.518125,.000001,"the scene square is vertically centered within the member")
- T.near(icon.texCoords[4],.669375,.000001)
- T.near(icon.texCoords[2]-icon.texCoords[1],icon.texCoords[4]-icon.texCoords[3],.000001,"352x352 scene crop keeps equal pixel dimensions")
+ for map,atlas in pairs(expected) do
+  requested=nil
+  U:SetActivityIcon(icon,{mapID=map,categoryID=121})
+  T.eq(requested,atlas,"entrance atlas for map "..map)
+  T.eq(icon:GetTexture(),7291407,"Delve thumbnail resolves the native entrance sheet")
+  T.near(icon.texCoords[1],.2603125,.000001,"scene crop retains the atlas member's horizontal origin")
+  T.near(icon.texCoords[2],.4115625,.000001,"the right-hand parchment panel stays outside the thumbnail")
+  T.near(icon.texCoords[3],.518125,.000001,"the scene square is vertically centered within the member")
+  T.near(icon.texCoords[4],.669375,.000001)
+  T.near(icon.texCoords[2]-icon.texCoords[1],icon.texCoords[4]-icon.texCoords[3],.000001,"352x352 scene crop keeps equal pixel dimensions")
+ end
  T.ok(icon._lycheeMask,"Delve art keeps the shared GameIcon mask")
  T.eq(journalQueries,0,"mapped Delves resolve their atlas without journal work")
- for _,map in ipairs({3077,3079,2664}) do U:SetActivityIcon(icon,{mapID=map,categoryID=121});T.eq(icon:GetTexture(),U.Theme.productMedia.."delve.tga","unmapped Delves without journal art use their category icon") end
+ for _,map in ipairs({2664,2683}) do U:SetActivityIcon(icon,{mapID=map,categoryID=121});T.eq(icon:GetTexture(),U.Theme.productMedia.."delve.tga","unmapped Delves without journal art use their category icon") end
  T.same(icon.texCoords,{0,1,0,1},"category art does not retain the previous atlas crop")
- U:SetActivityIcon(icon,{mapID=3038,categoryID=121});T.eq(icon:GetTexture(),12345,"an unmapped Delve may use available native journal art")
- local before=journalQueries;U:SetActivityIcon(icon,{mapID=3077,categoryID=121});T.eq(journalQueries,before,"missing journal art is cached between row bindings")
+ U:SetActivityIcon(icon,{mapID=2679,categoryID=121});T.eq(icon:GetTexture(),12345,"an unmapped Delve may use available native journal art")
+ local before=journalQueries;U:SetActivityIcon(icon,{mapID=2664,categoryID=121});T.eq(journalQueries,before,"missing journal art is cached between row bindings")
  atlasReady=false;U:SetActivityIcon(icon,{mapID=2963,categoryID=121});T.eq(icon:GetTexture(),U.Theme.productMedia.."delve.tga","an unavailable atlas has a visible category fallback")
  atlasReady=true;U:SetActivityIcon(icon,{mapID=2963,categoryID=121});T.eq(icon:GetTexture(),7291407,"a later available atlas replaces the fallback")
  U:SetActivityIcon(icon,{mapID=99999,categoryID=2});T.eq(icon:GetTexture(),12345,"ordinary dungeon artwork uses the journal's sixth return, the button thumbnail")

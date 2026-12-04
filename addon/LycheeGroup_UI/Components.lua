@@ -164,9 +164,9 @@ function UI:SetMemberIcon(icon,member)
  end
 end
 
--- Blizzard's Delve entrance backgrounds, Retail 12.1.5.70391.
--- UiWidgetVisualization.FrameTextureKit -> UiTextureKit.KitPrefix;
--- CAP-3282afcb4f9ab2d315a7a2c9d52ea2845d2de875772bb0ab4931bcfc8ae02112.
+-- Blizzard's Delve entrance backgrounds, Retail 12.1.7.71263.
+-- UiWidgetVisualization.FrameTextureKit -> UiTextureKit.KitPrefix.
+-- Earlier 12.1.5.70391 capture: CAP-3282afcb4f9ab2d315a7a2c9d52ea2845d2de875772bb0ab4931bcfc8ae02112.
 local delveAtlases={
  [2933]="delve-entrance-background-collegiate-calamity",
  [2951]="delve-entrance-background-voidrazor-sanctuary",
@@ -180,6 +180,9 @@ local delveAtlases={
  [2966]="delve-entrance-background-torments-rise",
  [2979]="delve-entrance-background-shadowguard-point",
  [3003]="delve-entrance-background-the-darkway",
+ [3038]="delve-entrance-background-ulatek02",
+ [3077]="delve-entrance-background-ulatek01",
+ [3079]="delve-entrance-background-nemesis",
 }
 function UI:SetCategoryIcon(icon,categoryID)
  local group=self:GetGroup()

@@ -2317,6 +2317,7 @@ for groupIndex,ids in ipairs({{501,505,506},{507,508,509},{510,511,512}}) do
  end
 end
 ACTIVITY[513]={fullName="World boss",shortName="World",categoryID=3,mapID=0,groupFinderActivityGroupID=513,maxNumPlayers=40,isCurrentRaidActivity=true}
+ACTIVITY[514]={fullName="25-player Mythic raid",categoryID=3,mapID=4111,difficultyID=233,maxNumPlayers=25}
 ACTIVITY[601]={fullName="First delve",shortName="First",categoryID=121,mapID=2664,groupFinderActivityGroupID=601}
 ACTIVITY[602]={fullName="Second delve",shortName="Second",categoryID=121,mapID=2933,groupFinderActivityGroupID=602}
 ACTIVITY[603]={fullName="New unknown delve",shortName="Unknown",categoryID=121,mapID=99999,groupFinderActivityGroupID=603}
@@ -2359,6 +2360,7 @@ do
  T.eq(same,report,"roster refreshes reuse the report");T.eq(report.maxGroup,6);T.eq(report.memberCount,5)
  T.eq(report.counts.ROGUE,2);T.eq(Missing("poisons"),false);T.eq(Missing("attackPower"),false)
  T.ok(Missing("physical"),"group seven is excluded from flexible raids too")
+ T.eq(buffs.Get(G.Catalog,514,members).maxGroup,5,"25-player Mythic raids cover five subgroups")
  T.eq(buffs.Get(G.Catalog,106,members,report),report,"earlier raids in this expansion have coverage")
  T.eq(buffs.Get(G.Catalog,105,members,report),report,"previous expansion raids have coverage")
  local legacy={categoryID=3,mapID=4101}
