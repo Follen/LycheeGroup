@@ -236,6 +236,7 @@ local function LayoutFont(self,definitions)
 end
 function P:LayoutFont()
  LayoutFont(self,ApplicantDefinitions(self.applicantTableKind))
+ if self.buffReport then self:LayoutRosterCard() end
 UI:ApplyElementScope("create")
  end
 function P:Build(parent)
@@ -311,7 +312,9 @@ function P:Build(parent)
  local filterSurface=CreateFrame("Frame",nil,manage);C.Box(filterSurface,{width="createFilterSurfaceWidth",height="createFilterSurfaceHeight"});C.SetPoint(filterSurface,"TOPLEFT",filterSurface:GetParent(),"TOPLEFT",0,"createFilterSurfaceTopleftY");C.Panel(filterSurface,"panel","createPanelRadius2");self.roleFilterSurface=filterSurface
  for i,key in ipairs({"ALL","TANK","HEALER","DAMAGER"}) do
   local b=C.Button(filterSurface,key=="ALL" and L.all or roles[key],nil,function()
-   if key=="ALL" then state.roles=nil;state.buffClasses=nil
+   if key=="ALL" then
+    state.roles=nil
+    if state.buffClasses then state.buffClasses=nil;P:RefreshBuffRows(true) end
    else
     state.roles=state.roles or {};state.roles[key]=not state.roles[key] or nil
     if not next(state.roles) or state.roles.TANK and state.roles.HEALER and state.roles.DAMAGER then state.roles=nil end
@@ -558,7 +561,8 @@ function P:BuildRaidBuffs()
  self.buffComplete=C.Text(area,S("主要增益齐全","All main buffs covered"),13,"good",T.createBuffCompleteWidth);self.buffComplete:SetWidth(T.createBuffCompleteWidth);C.SetLineHeight(self.buffComplete,20,true);C.SetPoint(self.buffComplete,"TOPLEFT",self.buffComplete:GetParent(),"TOPLEFT",0,"createBuffCompleteTopleftY")
  self.buffList=C.List(area,T.createBuffListWidth,T.createBuffListHeight,32);C.Box(self.buffList,{width="createBuffListWidth",height="createBuffListHeight"});C.SetPoint(self.buffList,"TOPLEFT",self.buffList:GetParent(),"TOPLEFT",0,"createBuffListTopleftY");self.buffList.selectionFill=false;self.buffList.selectionMark=false;self.buffList.hoverFill=false;self.buffList.alternateRows=false
  self.buffRows={}
- for _,row in ipairs(self.buffList.rows) do
+ self.buffList:HookScript("OnHide",function() P.buffSnapshot=nil end)
+ self.buffList:SetRowInitializer(function(row)
   row.title:Hide();row.meta:Hide();row:SetScript("OnClick",nil);row:EnableMouse(false);row:EnableMouseMotion(false);row.cells={}
   for i=1,2 do
    local cell=C.Button(row,"",nil,function(button)
@@ -569,9 +573,10 @@ function P:BuildRaidBuffs()
    cell.label:ClearAllPoints();C.SetPoint(cell.label,"LEFT",cell.icon,"LEFT","createCellLabelLeftX",0);cell.label:SetJustifyH("LEFT");cell.label:SetWordWrap(false)
    cell:HookScript("OnHide",function(button) SetApplicantTarget(button,nil);C.RekeyElement(button,nil) end)
    row.cells[i]=cell
+   UI:Element(cell,"create.buffFilter","create",cell,"create.buffFilter")
   end
   row:HookScript("OnHide",function(button) for _,cell in ipairs(button.cells) do SetApplicantTarget(cell,nil);C.RekeyElement(cell,nil) end end)
- end
+ end)
 self:RegisterBuildElements()
  end
 function P:ToggleBuffClass(class)
@@ -580,6 +585,7 @@ function P:ToggleBuffClass(class)
  if not missing then return end
  state.buffClasses=state.buffClasses or {};state.buffClasses[class]=not state.buffClasses[class] or nil
  if not next(state.buffClasses) then state.buffClasses=nil end
+ self:RefreshBuffRows(true)
  self:RefreshApplicants()
 end
 local function PruneBuffClasses(report)
@@ -660,7 +666,46 @@ function P:ClearRosterList()
  self.rosterList:Hide()
  for _,row in ipairs(self.rosterList.rows) do HideMemberTooltip(row);UI:CloseMenuFor(row);row:Hide();row.member=nil;row.memberContext=nil;C.RekeyElement(row,nil) end
 end
-function P:LayoutRosterCard()
+local function RenderBuffRow(row,index)
+ local report=P.buffReport
+ local width=(row:GetWidth()-8)/2
+ for i,cell in ipairs(row.cells) do
+  local definition=report.missing[index+i-1];SetApplicantTarget(cell,definition and definition.class);cell:SetShown(definition~=nil)
+  if definition then
+   C.RekeyElement(cell,definition.class);cell:SetActive(state.buffClasses and state.buffClasses[definition.class]==true or false)
+   cell:ClearAllPoints();cell:SetPoint("LEFT",(i-1)*(width+8),0);cell:SetWidth(width);cell.label:SetWidth(width-T.createCellLabelLeftX-16)
+   UI:SetMemberIcon(cell.icon,definition)
+   UI:SetText(cell.label,definition.key=="poisons" and report.counts.ROGUE==1 and S("毒药仅1人","1 rogue only") or zh and definition.cn or definition.en)
+  end
+ end
+end
+function P:RefreshBuffRows(contentOnly)
+ local report=self.buffReport
+ local snapshot=self.buffSnapshot
+ local dirty=contentOnly and snapshot and {} or nil
+ snapshot=snapshot or {}
+ wipe(self.buffRows)
+ for index=1,#report.missing,2 do
+  local left,right=report.missing[index],report.missing[index+1]
+  local rightKey=right and right.key
+  local selected=state.buffClasses
+  local leftSelected=selected and selected[left.class]
+  local rightSelected=selected and right and selected[right.class]
+  local singleRogue=(left.key=="poisons" or rightKey=="poisons") and report.counts.ROGUE==1
+  local slot=#self.buffRows+1
+  local old=snapshot[slot]
+  if not old then old={};snapshot[slot]=old end
+  if dirty and (old.left~=left.key or old.right~=rightKey or old.singleRogue~=singleRogue
+    or old.leftSelected~=leftSelected or old.rightSelected~=rightSelected) then dirty[index]=true end
+  old.left,old.right,old.singleRogue=left.key,rightKey,singleRogue
+  old.leftSelected,old.rightSelected=leftSelected,rightSelected
+  self.buffRows[slot]=index
+ end
+ for slot=#snapshot,#self.buffRows+1,-1 do snapshot[slot]=nil end
+ self.buffSnapshot=#self.buffRows>0 and snapshot or nil
+ self.buffList:SetItems(self.buffRows,RenderBuffRow,dirty)
+end
+function P:LayoutRosterCard(rosterUpdate)
  local top=self.favoritesCard:GetHeight()+16
  self.rosterCard:ClearAllPoints();self.rosterCard:SetPoint("TOPLEFT",0,-top)
  local height=112
@@ -676,14 +721,16 @@ function P:LayoutRosterCard()
   local rows=math.ceil(#self.buffReport.missing/2)
   local viewport=math.min(math.max(1,rows)*32,math.max(32,math.floor(((self.layoutHeight or T.contentHeight)-top-164)/32)*32))
   height=164+viewport;self.buffArea:SetHeight(height-132)
-  self.buffList:SetViewport(viewport)
   local gutter=rows*32>viewport and C.listRightInset or 0
+  if self.buffList.viewportHeight~=viewport or self.buffList.gutter~=gutter then rosterUpdate=false end
+  self.buffList:SetViewport(viewport)
   if self.buffList.gutter~=gutter then self.buffList:SetGutter(gutter) end
+  self:RefreshBuffRows(rosterUpdate)
  end
  self.rosterCard:SetHeight(height)
 end
-local function FinishRosterPresentation(self)
- self:LayoutRosterCard()
+local function FinishRosterPresentation(self,rosterUpdate)
+ self:LayoutRosterCard(rosterUpdate)
  if self.roster then UI.Tooltip:RefreshRoster(self.groupSummary,self.roster,self.rosterContext) end
 end
 local function RefreshRosterPresentation(self)
@@ -696,6 +743,8 @@ local function RefreshRosterPresentation(self)
  local inline=self.rosterContext.rosterMode=="list"
  self.groupSummary:SetShown(not inline)
  if inline then self:RefreshRosterList() else self:ClearRosterList() end
+ if self.buffActivityID~=activityID then self.buffSnapshot=nil end
+ self.buffActivityID=activityID
  self.buffReport=group:GetRaidBuffs(activityID)
  local filterChanged=PruneBuffClasses(self.buffReport)
  if self.buffReport then
@@ -704,19 +753,6 @@ local function RefreshRosterPresentation(self)
   local report=self.buffReport
   UI:SetText(self.buffTitle,report.unknown>0 and S("待确认增益","Unconfirmed buffs") or S("缺少增益","Missing buffs"))
   self.buffComplete:SetShown(#report.missing==0);self.buffList:SetShown(#report.missing>0)
-  wipe(self.buffRows);for i=1,#report.missing,2 do self.buffRows[#self.buffRows+1]=i end
-  self.buffList:SetItems(self.buffRows,function(row,index)
-   local width=(row:GetWidth()-8)/2
-   for i,cell in ipairs(row.cells) do
-    local definition=report.missing[index+i-1];SetApplicantTarget(cell,definition and definition.class);cell:SetShown(definition~=nil)
-    if definition then
-     C.RekeyElement(cell,definition.class);cell:SetActive(state.buffClasses and state.buffClasses[definition.class]==true or false)
-     cell:ClearAllPoints();cell:SetPoint("LEFT",(i-1)*(width+8),0);cell:SetWidth(width);cell.label:SetWidth(width-T.createCellLabelLeftX-16)
-     UI:SetMemberIcon(cell.icon,definition)
-     UI:SetText(cell.label,definition.key=="poisons" and report.counts.ROGUE==1 and S("毒药仅1人","1 rogue only") or zh and definition.cn or definition.en)
-    end
-   end
-  end)
  elseif self.buffArea then
   self.buffArea:Hide();self.buffList:Clear()
  end
@@ -1289,7 +1325,6 @@ function P:RefreshApplicants()
  self:LayoutBatches(ids)
  self.empty:SetShown(#ids==0);UI:SetText(self.appCount,L.applicantCount:format(#ids))
  for key,b in pairs(self.roleFilters) do b:SetActive(key=="ALL" and not state.roles and not state.buffClasses or state.roles and state.roles[key]==true or false) end
- if self.buffList then for _,row in ipairs(self.buffList.rows) do for _,cell in ipairs(row.cells) do cell:SetActive(state.buffClasses and state.buffClasses[cell.targetKey]==true or false) end end end
  UI.Tooltip:RefreshApplicant()
 end
 function P:SetBatchOffset(value,animate)
@@ -1392,9 +1427,9 @@ local function RefreshRoster(self)
  self.groupStrip:SetWidth(compositionX-20);self.groupSummary:SetWidth(self.groupStrip:GetWidth()+24)
  RefreshRosterPresentation(self)
 end
-function P:RefreshRoster()
+function P:RefreshRoster(rosterUpdate)
  RefreshRoster(self)
- FinishRosterPresentation(self)
+ FinishRosterPresentation(self,rosterUpdate)
 UI:ApplyElementScope("create")
  end
 function P:OnNotesChanged()
@@ -1423,7 +1458,7 @@ function P:Enter(context)
  if not self.unsub then self.unsub=group:Subscribe(function(kind)
   if kind=="listing" and P.submitting then P.submissionListingChanged=true;return end
   if UI.hiding then return end
-  if kind=="listing" or kind=="permissions" then P:RefreshMode();P:RefreshApplicants() elseif kind=="applicants" or kind=="applicant" then P:RefreshApplicants() elseif kind=="roster" then P:RefreshRoster() elseif kind=="relations" then P:OnNotesChanged() elseif kind=="creationPresets" then P:RefreshFavorites() elseif kind=="activities" then if P.formFrame:IsShown() then P:RefreshPicker() else P:RefreshRosterPresentation() end end
+  if kind=="listing" or kind=="permissions" then P:RefreshMode();P:RefreshApplicants() elseif kind=="applicants" or kind=="applicant" then P:RefreshApplicants() elseif kind=="roster" then P:RefreshRoster(true) elseif kind=="relations" then P:OnNotesChanged() elseif kind=="creationPresets" then P:RefreshFavorites() elseif kind=="activities" then if P.formFrame:IsShown() then P:RefreshPicker() else P:RefreshRosterPresentation() end end
  end) end
  self:WatchNotes()
  RefreshMode(self);RefreshRoster(self);RefreshFavorites(self);FinishRosterPresentation(self)
@@ -1432,6 +1467,7 @@ function P:Enter(context)
  if context and context.applicantID then for i,id in ipairs(self.appIDs) do if id==context.applicantID then self:SetBatchOffset(self.batchTops[i],false);break end end end
 end
 function P:Leave()
+ self.buffSnapshot,self.buffActivityID=nil,nil
  self.applicantTimeModes=nil
  self.applicantTable:StopDrag(true)
  self:HideCorrectionNotice()
@@ -1469,7 +1505,6 @@ function P:RegisterBuildElements()
 UI:ElementFields(self,"create","frame surface formFrame heading desc activityLabel pickerTrigger pickerIcon pickerName pickerContext difficultyChoice difficultyGroup difficultySelection difficultyFixedSurface difficultyFixed favorite titleLabel titleShell descriptionLabel descriptionShell req requirementsLabel ilvlLabel ilvl scoreLabel score styleLabel playstyle private crossFaction autoAccept autoInviteHint publish formCancel formNotice correctionNotice manage sIcon sMeta sName editListing cancelListing listingFavorite applicantsHeading appCount roleFilterSurface sortChoice applicantTable batchScroll batchBody batchSlider empty manageNotice rail favoritesCard favoritesToggle favoritesChevron favoritesBody favoritesEmpty rosterCard rosterTitle rosterCount groupSummary groupStrip buffArea buffTitle buffComplete picker pickerSearch pickerSearchHint pickerClear pickerSurface tierChoice pickerEmpty","create")
  UI:ElementList(self.favoritesList,"create.favoritesList","create","create.favoriteRow")
  UI:ElementList(self.buffList,"create.buffList","create","create.buff")
- if self.buffList then for _,row in ipairs(self.buffList.rows) do for _,cell in ipairs(row.cells) do UI:Element(cell,"create.buffFilter","create",cell,"create.buffFilter",cell.targetKey) end end end
  UI:ElementList(self.pickerCategories,"create.pickerCategories","create","create.pickerCategory")
  UI:ElementList(self.pickerResults,"create.pickerResults","create","create.pickerActivity")
  for key,button in pairs(self.roleFilters or {}) do UI:Element(button,"create.roleFilter","create",button,"create.roleFilter",key) end

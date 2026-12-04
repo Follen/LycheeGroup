@@ -60,6 +60,13 @@ local applicationDefinitions={
  {key="actions",label=Say("操作","Actions"),width="findApplicationActionsWidth",min="findApplicationActionsMin",align="CENTER"},
 }
 local state={category="seasonDungeon",searchMode="group",apps={},appIDs={},categoryPrefs={},filters={sort="newest"}}
+local pendingAppKeys,pendingAppFull={},false
+local function MarkApplications(payload)
+ if type(payload)=="number" then pendingAppKeys[payload]=true
+ elseif type(payload)=="table" then
+  for id in pairs(payload) do pendingAppKeys[id]=true end
+ else pendingAppFull=true end
+end
 function P:MarkPreferenceFields(names,force)
  local pending=self.preferenceFields or {};self.preferenceFields=pending
  for name in names:gmatch("%S+") do pending[name]=force==true or pending[name]==true end
@@ -668,6 +675,7 @@ function P:LayoutApplicationColumns()
  APPLICATION_COLUMNS.title.x,APPLICATION_COLUMNS.title.width=cols.title.x,cols.title.width-6
  APPLICATION_COLUMNS.leader.x,APPLICATION_COLUMNS.leader.width=cols.leader.x+6,cols.leader.width-12
  for _,row in ipairs(self.appList.rows) do self:LayoutApplicationRow(row) end
+ self.appList:Refresh()
 UI:ApplyElementScope("find")
  end
 
@@ -703,8 +711,10 @@ local function LayoutTables(self)
  self:LayoutResultColumns()
 end
 function P:LayoutSidebar(width)
+ local resized=self.sidebarWidth~=width
  SizeSidebar(self,width)
  LayoutTables(self)
+ if resized then self.seasonCategories:Refresh();self.categories:Refresh() end
  self:LayoutQuickFilters()
  if self.limitNotice:IsShown() then
   local height=math.max(40,math.ceil(self.limitText:GetStringHeight())+16)
@@ -722,6 +732,8 @@ function P:LayoutSize(width,height)
  SizePage(self,width,height)
  self:LayoutSidebar(self.rail:GetWidth())
  self.resultsTop=nil;self:LayoutResults();self:LayoutFilters()
+ self.seasonCategories:Refresh();self.categories:Refresh()
+ if self.picker and self.picker:IsVisible() and not UI.hiding then self:RefreshPicker() end
 UI:ApplyElementScope("find")
  end
 function P:SetSidebarCollapsed(collapsed,animate,persist)
@@ -1427,9 +1439,50 @@ function P:ClosePicker()
  self.choiceTierChanged,self.choiceDifficultyChanged=nil,nil
  if self.picker then self.pickerConfirm:Hide() end
 end
+local function RenderActivity(row,key)
+ local group=P.activityMap[key]
+ row.icon:Show()
+ if group then
+  UI:SetText(row.title,ActivityLabel(group.name));UI:SetActivityIcon(row.icon,group.activity)
+ else
+  local cat=Category()
+  UI:SetText(row.title,ActivityLabel(AllActivitiesLabel(cat)))
+  row.icon:SetTexture(UI:CategoryIcon(cat.icon));row.icon:SetTexCoord(0,1,0,1)
+ end
+ local selectable=P.keystoneGroups and P.keystoneGroups[key]
+ SetGroupChoiceTarget(row.multiSelect,selectable and key or nil)
+ row.multiSelect:SetShown(selectable or false)
+ local checked=P.draftGroupKeys or state.groupKeys
+ row.multiSelect:SetValue(checked and checked[key] or false)
+ local showScore=P.pickerScoreService and selectable
+ row.seasonBadge:SetShown(showScore or false)
+ row.seasonLevel:SetShown(showScore or false);row.seasonScore:SetShown(showScore or false)
+ if showScore then
+  local record=P.pickerScoreService:GetRecord(group);local level=SeasonRecordText(record)
+  UI:SetText(row.seasonLevel,level);UI:Color(row.seasonLevel,record.level and "good" or "dim")
+  UI:SetScore(row.seasonScore,record.score,"map")
+  row.seasonLevel:SetWidth(P.pickerLevelWidth);row.seasonScore:SetWidth(P.pickerScoreWidth)
+  local badgeHeight=math.max(22,math.ceil(math.max(row.seasonLevel:GetHeight(),row.seasonScore:GetHeight())+4))
+  row.seasonBadge:SetSize(P.pickerLevelWidth+P.pickerScoreWidth+32,badgeHeight)
+  row.seasonLevelSection:SetSize(P.pickerLevelWidth+14,badgeHeight)
+  row.title:SetWidth(math.max(1,row:GetWidth()-48-12-row.seasonBadge:GetWidth()-8-row.multiSelect:GetWidth()-6))
+ else
+  UI:SetText(row.seasonLevel,"");UI:SetText(row.seasonScore,"")
+  row.title:SetWidth(row:GetWidth()-60-(selectable and 32 or 0))
+ end
+end
+local function BindActivityChoices(self,changedKeys)
+ local confirm=self.keystoneGroups and next(self.draftGroupKeys)~=nil
+ self.pickerConfirm:SetShown(confirm)
+ self.picker:SetHeight(self.activityListBottom+(confirm and 64 or 8))
+ if state.groupKeys or confirm then self.activities.selectedKey=nil else self.activities.selectedKey=state.groupKey or 0 end
+ self.activities:SetItems(self.activityIDs,RenderActivity,changedKeys)
+ self:PositionPicker()
+ UI:ApplyElementScope("find")
+end
 function P:ToggleGroupChoice(key)
  self.draftGroupKeys[key]=not self.draftGroupKeys[key] or nil
- self:RefreshPicker()
+ BindActivityChoices(self,{[key]=true})
 end
 function P:KeystoneGroups()
  if Category().id~=2 or not state.difficultyID then return nil end
@@ -1488,7 +1541,6 @@ function P:RefreshPicker()
  wipe(self.activityIDs);wipe(self.activityMap)
  if cat.id~=9 then self.activityIDs[#self.activityIDs+1]=0 end
  for _,group in ipairs(UI:GetGroup().Catalog:GetGroups(state.category)) do if not state.tier or group.tier==state.tier then self.activityMap[group.key]=group;self.activityIDs[#self.activityIDs+1]=group.key end end
- local confirm=multiGroups and next(self.draftGroupKeys)~=nil
  local measure=self.activities.rows[1]
  local contentHeight=math.max(1,#self.activityIDs*48-4)
  local listHeight=C.ElementValue(self.activities,"root","height",math.min(440,contentHeight))
@@ -1526,35 +1578,10 @@ function P:RefreshPicker()
  if not chooseDifficulty then self.difficultySelection:Clear() end
  if chooseDifficulty then top=top+48 end
  self.activities:SetGutter(gutter)
- self.activities:ClearAllPoints();C.SetPoint(self.activities,"TOPLEFT",self.activities:GetParent(),"TOPLEFT","findActivitiesTopleftX",-top);self.activities:SetViewport(listHeight);self.picker:SetHeight(top+listHeight+(confirm and 64 or 8))
- self.pickerConfirm:SetShown(confirm);self.pickerConfirm:SetWidth(menuWidth-16);self.pickerConfirm:ClearAllPoints();C.SetPoint(self.pickerConfirm,"TOPLEFT",self.pickerConfirm:GetParent(),"TOPLEFT","findPickerConfirmTopleftX",-top-listHeight-8)
- if state.groupKeys or multiGroups and next(self.draftGroupKeys) then self.activities.selectedKey=nil else self.activities.selectedKey=state.groupKey or 0 end
- self.activities:SetItems(self.activityIDs,function(row,key)
-  local group=self.activityMap[key];UI:SetText(row.title,ActivityLabel(group and group.name or AllActivitiesLabel(cat)));row.icon:Show();if group then UI:SetActivityIcon(row.icon,group.activity) else row.icon:SetTexture(UI:CategoryIcon(cat.icon));row.icon:SetTexCoord(0,1,0,1) end
-  local selectable=multiGroups and multiGroups[key]
-  SetGroupChoiceTarget(row.multiSelect,selectable and key or nil)
-  row.multiSelect:SetShown(selectable or false)
-  local checked=self.draftGroupKeys or state.groupKeys
-  row.multiSelect:SetValue(checked and checked[key] or false)
-  local showScore=self.pickerScoreService and selectable
-  row.seasonBadge:SetShown(showScore or false)
-  row.seasonLevel:SetShown(showScore or false);row.seasonScore:SetShown(showScore or false)
-  if showScore then
-   local record=self.pickerScoreService:GetRecord(group);local level=SeasonRecordText(record)
-   UI:SetText(row.seasonLevel,level);UI:Color(row.seasonLevel,record.level and "good" or "dim")
-   UI:SetScore(row.seasonScore,record.score,"map")
-   row.seasonLevel:SetWidth(self.pickerLevelWidth);row.seasonScore:SetWidth(self.pickerScoreWidth)
-   local badgeHeight=math.max(22,math.ceil(math.max(row.seasonLevel:GetHeight(),row.seasonScore:GetHeight())+4))
-   row.seasonBadge:SetSize(self.pickerLevelWidth+self.pickerScoreWidth+32,badgeHeight)
-   row.seasonLevelSection:SetSize(self.pickerLevelWidth+14,badgeHeight)
-   row.title:SetWidth(math.max(1,row:GetWidth()-48-12-row.seasonBadge:GetWidth()-8-row.multiSelect:GetWidth()-6))
-  else
-   UI:SetText(row.seasonLevel,"");UI:SetText(row.seasonScore,"")
-   row.title:SetWidth(row:GetWidth()-60-(selectable and 32 or 0))
-  end
- end)
- self:PositionPicker()
-UI:ApplyElementScope("find")
+ self.activities:ClearAllPoints();C.SetPoint(self.activities,"TOPLEFT",self.activities:GetParent(),"TOPLEFT","findActivitiesTopleftX",-top);self.activities:SetViewport(listHeight)
+ self.activityListBottom=top+listHeight
+ self.pickerConfirm:SetWidth(menuWidth-16);self.pickerConfirm:ClearAllPoints();C.SetPoint(self.pickerConfirm,"TOPLEFT",self.pickerConfirm:GetParent(),"TOPLEFT","findPickerConfirmTopleftX",-top-listHeight-8)
+ BindActivityChoices(self)
  self.refreshingPicker=nil
  end
 local function AvailableCategory(key)
@@ -1603,8 +1630,7 @@ end
 function P:SelectCategory(key,row)
  local changed=ChangeCategory(self,key)
  if changed then self.persistCategory=true end
- self.seasonCategories.selectedKey=state.category;self.categories.selectedKey=state.category
- self.seasonCategories:Refresh();self.categories:Refresh()
+ self.seasonCategories:Select(state.category);self.categories:Select(state.category)
  if not self.picker then self:BuildPicker() end
  if changed or not self.picker:IsShown() then
   self.draftGroupKeys=nil
@@ -1906,7 +1932,7 @@ function P:ReadSearchState()
  if message==self.dismissedStatus then message="" else self.dismissedStatus=nil end
  self:SetStatus(message)
 end
-function P:RefreshApplications()
+function P:RefreshApplications(changedKeys)
  if UI.hiding or not self.frame:IsVisible() then return end
  wipe(state.apps);wipe(state.appIDs);local cat=Category();local categoryCount=0
  for _,app in ipairs(UI:GetGroup():GetApplications()) do
@@ -1931,9 +1957,12 @@ function P:RefreshApplications()
    return a<b
   end)
  end
- self.appList:SetItems(state.appIDs,UpdateApplication)
- local rowHeight=ApplicationRowHeight();if self.appList.rowHeight~=rowHeight then SetRowHeight(self.appList,rowHeight) end
- local count=#state.appIDs;local h=math.min(3,count)*self.appList.rowHeight
+ local count=#state.appIDs
+ if self.appList.viewportHeight~=math.max(1,math.min(3,count)*self.appList.rowHeight) then changedKeys=nil end
+ self.appList:SetItems(state.appIDs,UpdateApplication,changedKeys)
+ local rowHeight=ApplicationRowHeight()
+ if self.appList.rowHeight~=rowHeight then SetRowHeight(self.appList,rowHeight) end
+ local h=math.min(3,count)*rowHeight
  local globalCount=UI:GetGroup().Applications:GetActiveCount()
  self.applicationHeader:SetShown(count>0)
  self.appList:SetShown(count>0);self.appList:SetViewport(math.max(1,h));UI:SetText(self.appsCount,("%d / 5"):format(globalCount))
@@ -1961,16 +1990,18 @@ function UI:ShowApplicationLimit()
  if self.page~="find" or not P.frame or not P.frame:IsShown() then A:Open("find",{applicationLimit=true})
  else P:ShowApplicationLimit() end
 end
-function P:RefreshResults(refreshTooltip)
+function P:RefreshResults(refreshTooltip,usePending)
  M:Stop(self)
  local tooltipResultID=self.pendingTooltipResultID;self.pendingTooltipResultID=nil
- if not self.frame or not self.frame:IsShown() or UI.hiding then return end
+ if not self.frame or not self.frame:IsShown() or UI.hiding then wipe(pendingAppKeys);pendingAppFull=false;return end
  local raid=Category().id==3
  if self.raidResultColumns~=raid then
   self.raidResultColumns=raid
   self:LayoutResultColumns()
  end
- self:RefreshApplications();local ids=self:SortResultIDs(state.browseReady and UI:GetGroup():GetResults() or {});self.results:SetItems(ids,RenderResult);UI:SetText(self.resultCount,Say("%d 支队伍","%d groups"):format(#ids))
+ self:RefreshApplications(usePending and not pendingAppFull and pendingAppKeys or nil)
+ wipe(pendingAppKeys);pendingAppFull=false
+ local ids=self:SortResultIDs(state.browseReady and UI:GetGroup():GetResults() or {});self.results:SetItems(ids,RenderResult);UI:SetText(self.resultCount,Say("%d 支队伍","%d groups"):format(#ids))
  self.filteredResultCount=#ids;self:UpdateFilterResultSummary()
  self:RefreshDeclineState(ids)
  self:RefreshSearchState()
@@ -1997,7 +2028,7 @@ function P:RefreshSearchState()
  end
  self:ReadSearchState()
 end
-local function RefreshPendingResults() P:RefreshResults();return true end
+local function RefreshPendingResults() P:RefreshResults(nil,true);return true end
 function P:Apply(id,manual)
  if state.applicationLimit then self:DismissApplicationNotice() end
  if not Record(id) then self:SetStatus(L.unavailable);return end
@@ -2064,6 +2095,7 @@ function P:LayoutFont()
  self:LayoutListRows()
  if not self.appsHeight then self:LayoutQuickFilters();self:LayoutResults() end
  self:LayoutFilters()
+ self.seasonCategories:Refresh();self.categories:Refresh()
  if self.picker and self.picker:IsVisible() and not UI.hiding then self:RefreshPicker() end
 UI:ApplyElementScope("find")
  end
@@ -2079,6 +2111,7 @@ function P:ReflowMetrics(width,height)
  self:LayoutListRows()
  if not self.appsHeight then self:LayoutQuickFilters();self:LayoutResults() end
  self:LayoutFilters()
+ self.seasonCategories:Refresh();self.categories:Refresh()
  if self.picker and self.picker:IsVisible() and not UI.hiding then self:RefreshPicker() end
 UI:ApplyElementScope("find")
  end
@@ -2188,7 +2221,13 @@ function P:Enter(context)
   if kind=="activities" then P:RefreshCategories();P:RefreshPicker();P:UpdateFilters()
   elseif kind=="applicationCancelled" then P:OnApplicationCancelled(id)
   elseif kind=="result" or kind=="results" and type(id)=="table" then
+   -- A search batch may contain hundreds of IDs. Only pinned rows can
+   -- retain a binding; the list paints newly visible keys on rebind.
+   for appID in pairs(state.apps) do
+    if id==appID or kind=="results" and id[appID] then pendingAppKeys[appID]=true end
+   end
    if kind=="result" then
+    if type(id)~="number" then pendingAppFull=true end
     if UI.Tooltip:IsResult(id) then P.pendingTooltipResultID=id end
    else
     for resultID in pairs(id) do
@@ -2198,7 +2237,8 @@ function P:Enter(context)
    M:Start(P,RefreshPendingResults)
   elseif kind=="relations" then P:RefreshResults(true)
   elseif kind=="search" then P:RefreshSearchState()
-  elseif kind=="results" or kind=="applications" then P:RefreshResults(true) end
+  elseif kind=="applications" then MarkApplications(id);P:RefreshResults(true,true)
+  elseif kind=="results" then P:RefreshResults(true) end
  end) end
  self:WatchNotes();self:RefreshCategories();self:RefreshPicker();self:UpdateFilters();self:SetFiltersOpen(self.filtersOpen)
  self:OnSearchTextChanged(self.search.box)
@@ -2216,6 +2256,7 @@ function P:Leave()
  self.resultsHeader:StopDrag(false);self.applicationHeader:StopDrag(false)
  self:FinishSidebar()
  M:Stop(self);self.pendingTooltipResultID=nil
+ wipe(pendingAppKeys);pendingAppFull=false
  UI.Native:ReleaseSearch();self.searchAvailable,self.searchError=nil,nil
  self:DismissApplicationNotice()
  if self.unsub then self.unsub();self.unsub=nil end;if self.notesUnsub then self.notesUnsub();self.notesUnsub=nil end

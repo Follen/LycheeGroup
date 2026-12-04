@@ -29,6 +29,7 @@ function Results:MatchesRolePresence(counts,filters,maximum)
  return matched==enabled
 end
 local records,ids,detailQueue,pendingIDs,changedIDs={},{},{},{},{}
+local changedApplicationIDs={}
 -- Native title tokens change across searches. Keep them in-session only;
 -- matching leaders use their complete player keys in the account saved data.
 local blockedTitles,blockedTitleCount={},0
@@ -510,12 +511,12 @@ local function FlushUpdates()
  if pendingBulk and GetTime()>=nextBulkAt then Results:CommitResults(Results.gen,pendingIDs);return end
  -- Bulk events share the last commit's fixed window. Specific IDs are still
  -- read on this frame, without consuming or extending the pending snapshot.
- local applicationsChanged=false
  wipe(changedIDs)
+ wipe(changedApplicationIDs)
  for id,queued in pairs(pendingIDs) do
   if queued<=version then
    local applicationChanged,inResults=Results:OnResultUpdated(id,true,true)
-   if applicationChanged then applicationsChanged=true end
+   if applicationChanged then changedApplicationIDs[id]=true end
    if inResults then changedIDs[id]=true end
   end
   if scan~=currentScan then break end
@@ -527,7 +528,10 @@ local function FlushUpdates()
   end
  end
  wipe(changedIDs)
- if applicationsChanged then G:Notify("applications") end
+ if next(changedApplicationIDs) then
+  G:Notify("applications",scan==currentScan and changedApplicationIDs or nil)
+  wipe(changedApplicationIDs)
+ end
 end
 -- Reuse the event frame and ID set for queued updates. Events received during
 -- a flush keep their newer sequence and are handled by the next frame.
@@ -601,7 +605,7 @@ function Results:OnResultUpdated(id,deferApplications,deferResults)
   for i=#detailQueue,1,-1 do if detailQueue[i]==id then table.remove(detailQueue,i);break end end
  end
  if inResults and not deferResults then self:InvalidateView();G:Notify("result",id) end
- if applicationChanged and not deferApplications then G:Notify("applications") end
+ if applicationChanged and not deferApplications then G:Notify("applications",id) end
  return applicationChanged,inResults
 end
 function Results:GetResults()

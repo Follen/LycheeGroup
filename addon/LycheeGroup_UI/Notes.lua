@@ -73,8 +73,12 @@ local function LayoutNoteColumn(row,columns)
 end
 function P:LayoutNoteColumns(header)
  if not self.list then return end
- for _,row in ipairs(self.list.rows) do LayoutNoteColumn(row,header.columns) end
+ local player,date=header.columns.player.width,header.columns.timestamp.width
  self:LayoutNoteRows()
+ if self.notePlayerWidth~=player or self.noteDateWidth~=date then
+  self.notePlayerWidth,self.noteDateWidth=player,date
+  if self.list:IsVisible() then self.list:Refresh() end
+ end
 end
 local function LayoutHistoryColumn(row,col)
   row.icon:ClearAllPoints();row.icon:SetPoint("LEFT",col.activity.x+12,0)
@@ -152,12 +156,20 @@ local function Subscribe()
 		end
 		P:RefreshCounts()
 		if state.tab~="history" then
-			if kind == "edit" and state.search == "" and (state.tab==nil or state.tab=="all") then
+			if kind == "edit" and state.search == "" and (state.tab==nil or state.tab=="all") and not P.list.elementHeights then
 				P.list:RefreshKeys({key}, function(id, changed) return id == changed end)
 			else
-				P:RefreshList()
+				local dirty
+				if kind=="add" or kind=="edit" then dirty={[key]=true}
+				elseif kind=="remove" then dirty={}
+				elseif kind=="merge" then
+					dirty={};for _,changed in ipairs(key) do dirty[changed]=true end
+				end
+				if dirty and dirty[UI.Tooltip.noteKey] then UI.Tooltip:Hide() end
+				P:RefreshList(dirty)
 			end
 		end
+		if P.historyRun and (kind=="add" or kind=="remove" or kind=="merge") then P.historyModal.list:Refresh() end
 		if currentChanged then RefreshEditedRecord() end
 	end)
 end
@@ -422,14 +434,14 @@ function P:RefreshCounts()
  UI:SetText(self.tabs.history.count,A.Group and A.Group.charDB and #A.Group.charDB.runs or "—")
 end
 
-function P:RefreshList()
+function P:RefreshList(changedKeys)
 	local notes = A.Notes
  local keys = (notes and notes.List and notes:List({ text = state.search, type = state.tab~="all" and state.tab~="history" and state.tab or nil })) or {}
  if self.noteTableState and self.noteTableState.sortKey=="timestamp" then
   SortNumbers(keys,function(key) local timestamp=notes:Find(key).timestamp;return timestamp and timestamp>0 and timestamp or nil end,self.noteTableState.descending)
  end
 	self.list.selectedKey = state.editKey
-	self.list:SetItems(keys, RenderNote)
+	self.list:SetItems(keys, RenderNote, changedKeys)
 	self.emptyState:SetShown(#keys == 0)
 	UI:SetText(self.emptyTitle, state.search ~= "" and S("没有匹配的记录","No matching notes") or S("这里还没有记录","No records here yet"))
 	if state.editKey ~= nil then
@@ -470,12 +482,13 @@ function P:LayoutFont()
  self.eDelete:SetWidth(math.max(96,math.ceil(C.MeasureText(self.eDelete.label))+32))
  self.toolbarActions.items[1].gapAfter=-T.notesImportButtonRightX;self.toolbarActions.items[2].gapAfter=-T.notesExportButtonRightX;self.toolbarActions:Layout()
  for _,button in pairs(self.typeButtons) do button.icon:SetPoint("CENTER",-(button.label:GetStringWidth()+6)/2,0) end
- self:LayoutRows();self.list:Refresh()
+ self:LayoutRows()
  if self.tSelect then
   self.tSelect:SetWidth(math.max(128,math.ceil(self.tSelect.label:GetStringWidth())+32))
   self.tImport:SetWidth(math.max(104,math.ceil(self.tImport.label:GetStringWidth())+32))
   self.tExport:SetWidth(math.max(104,math.ceil(self.tExport.label:GetStringWidth())+32))
  end
+ if self.list:IsVisible() then self.list:Refresh() end
 UI:ApplyElementScope("notes")
  end
 
@@ -507,6 +520,7 @@ end
 function P:LayoutSize(width,height)
  LayoutSize(self,width,height)
  self:LayoutRows()
+ if self.list:IsVisible() then self.list:Refresh() end
 UI:ApplyElementScope("notes")
  end
 

@@ -162,6 +162,7 @@ function P:LayoutBlockColumns(header)
   handle:ClearAllPoints();handle:SetPoint("TOPLEFT",cell.x+cell.width-T.tableHandleWidth/2,0)
  end
  local geometry=self.blockColumnGeometry or {};self.blockColumnGeometry=geometry
+ local changed=geometry.width~=total or geometry.nameWidth~=math.max(1,name.width-24) or geometry.actionsWidth~=actions.width
  geometry.width,geometry.nameWidth,geometry.realmWidth,geometry.actionsWidth=total,math.max(1,name.width-24),math.max(1,realm.width-24),actions.width
  for _,key in ipairs({"name","realm"}) do
   local label=header.labels[key]
@@ -179,6 +180,7 @@ function P:LayoutBlockColumns(header)
   end
   if row.blockLayout.dirty then row.blockLayout:Layout() end
  end
+ if changed then self.blocksList:Refresh() end
 end
 function P:LayoutBlocks()
  if not self.blocksList then return end
@@ -210,17 +212,19 @@ function P:LayoutBlocks()
  self.blocksEmpty:SetWidth(math.max(1,self.blocksHeader:GetWidth()-24));self.blocksEmpty:SetHeight(math.ceil(self.blocksEmpty:GetStringHeight()))
  self.blocksEmpty:ClearAllPoints();self.blocksEmpty:SetPoint("CENTER",list.clip,"CENTER",0,0)
 end
-function P:RefreshBlocks()
+local function RenderBlock(row,key)
+ local _,name,realm=A:PlayerKey(key)
+ UI:SetText(row.title,name);UI:SetText(row.meta,realm);row.remove.targetKey=key
+end
+function P:RefreshBlocks(changedKeys)
  local results=self.blockGroup and self.blockGroup.Results
  local leaders=results and results:GetBlockedLeaders() or {}
+ self.blockLeaderCount=#leaders
  UI:SetText(self.blocksCount,S("已屏蔽 %d 位队长","%d blocked leaders"):format(#leaders))
  self.blocksClear:SetAvailable(results~=nil and (#leaders>0 or results:GetBlockedTitleCount()>0))
  self.blocksList:SetShown(#leaders>0);self.blocksHeader:SetShown(#leaders>0);self.blocksEmpty:SetShown(#leaders==0)
  UI:SetText(self.blocksEmpty,self.blockError or S("暂无屏蔽的队长","No blocked leaders"))
- self.blocksList:SetItems(leaders,function(row,key)
-  local _,name,realm=A:PlayerKey(key)
-  UI:SetText(row.title,name);UI:SetText(row.meta,realm);row.remove.targetKey=key
- end)
+ self.blocksList:SetItems(leaders,RenderBlock,changedKeys)
  self:LayoutBlocks()
 end
 function P:StopBlocks()
@@ -237,7 +241,8 @@ function P:EnterBlocks()
   if UI.preview then group=UI:GetGroup() else group,err=A:Ensure("Group") end
   self.blockGroup,self.blockError=group,err
   if group then self.blocksUnsub=group:Subscribe(function(kind)
-   if kind=="results" and not UI.hiding and P.section=="blocks" and P.frame:IsVisible() then P:RefreshBlocks() end
+   if UI.hiding or P.section~="blocks" or not P.frame:IsVisible() then return end
+   if kind=="results" or (kind=="result" or kind=="applications") and #group.Results:GetBlockedLeaders()~=P.blockLeaderCount then P:RefreshBlocks({}) end
   end) end
  end
 end
@@ -657,7 +662,10 @@ end
 function P:LayoutSize(width,height)
  SizePage(self,width,height)
  self:LayoutRows()
- if self.blocksList then self:LayoutBlocks() end
+ if self.blocksList then
+  self:LayoutBlocks()
+  if self.section=="blocks" then self.blocksList:Refresh() end
+ end
  if self.section=="about" then self:RefreshAbout() end
 UI:ApplyElementScope("settings")
  end

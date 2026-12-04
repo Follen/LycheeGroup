@@ -154,8 +154,10 @@ function UI:FitToScreen(deferPage)
 	local cancelRosterDrag=changed and tooltip and tooltip.rosterDrag~=nil
 	if cancelRosterDrag then tooltip:CancelRosterDrag() end
 	if changed then self.frame:SetScale(scale) end
+	local oldWidth,oldHeight=self.windowWidth,self.windowHeight
 	self:SetWindowSize(self.preferredWindowWidth,self.preferredWindowHeight,deferPage)
 	if not changed then return end
+	if not deferPage and not self.hiding and self:IsShown() and self.windowWidth==oldWidth and self.windowHeight==oldHeight then self:LayoutWindow() end
 	self:CloseMenu()
 	if cancelRosterDrag then tooltip:RenderCurrentRoster()
 	elseif tooltip.interactive and tooltip.interactive:IsShown() then tooltip:Place(tooltip.interactive.canvas:GetHeight()) end

@@ -183,9 +183,13 @@ function Applications:Cancel(id)
   G.Game:RefreshApplicationSubscriptions()
   G.Results:InvalidateView();G:Notify("applications")
  end
- if pending=="applied" and C_LFGList.GetRoleCheckInfo() then self:SyncAll();record=records[id] end
+ local resync=pending=="applied" and C_LFGList.GetRoleCheckInfo()
+ if resync then self:SyncAll();record=records[id] end
  local allowed,reason=self:CanCancel(id)
- if not allowed then return false,reason end
+ if not allowed then
+  if resync then G.Results:InvalidateView();G:Notify("applications") end
+  return false,reason
+ end
  if self:IsCheckingRoles(id) then
   record.roleCheckCancelRequested=true
   local ok,accepted=pcall(CompleteLFGRoleCheck,false)
@@ -245,6 +249,12 @@ function Applications:OnStatusUpdated(id,status,oldStatus,groupName)
   PruneRetired()
   return
  end
+ local previous=records[id]
+ -- Membership in the pending set determines whether another application's
+ -- native role check is unambiguous. Recovery and resync also affect all rows.
+ local localized=previous and infoID==id and nativeStatus==status and oldStatus==previous.status
+  and (previous.pendingStatus=="applied")==(pending=="applied")
+ local beforeSync=generation
  Update(id,status,infoID and pending or nil,infoID and remaining or nil,groupName)
  if accepting==id and status~="invited" then
   accepting=nil
@@ -252,7 +262,7 @@ function Applications:OnStatusUpdated(id,status,oldStatus,groupName)
  end
  self:TryAutoJoin()
  G.Game:RefreshApplicationSubscriptions()
- G.Results:InvalidateView();G:Notify("applications");self:ReleaseFinished()
+ G.Results:InvalidateView();G:Notify("applications",localized and generation==beforeSync and id or nil);self:ReleaseFinished()
  PruneRetired()
 end
 function Applications:Restore()
