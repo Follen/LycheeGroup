@@ -79,7 +79,7 @@ addon/
 
 运行 `tools/Sync-LycheeUI.ps1` 从独立源码同步内置库，运行 `tools/Build-Addon.ps1` 生成只含五个产品目录的安装包。共享库的冻结状态与规则由 [.lock](https://github.com/Follen/LycheeUI/blob/v1.0.0/.lock) 维护；冻结时，同步脚本在复制前核对运行文件清单和 SHA-256，内容不一致便停止。产品内置副本不包含库 TOC、测试或说明文档，不手工维护第二份源码。其他插件的接入方式和公共接口由共享库 [README](https://github.com/Follen/LycheeUI/blob/v1.0.0/README.md) 与 [API.md](https://github.com/Follen/LycheeUI/blob/v1.0.0/API.md) 维护。
 
-当前未发布工作内置 LycheeUI 1.0.1 开发候选，加载排序为 10001，修复通用样式所有权；最新已发布标签仍为 v1.0.0。候选从独立工作树同步，实际清单见 [内置 .lock](addon/LycheeGroup/Libs/LycheeUI/.lock)，不将候选描述为已发布标签。
+当前未发布工作内置 LycheeUI 1.0.2（加载排序为 10002），在 1.0.1 样式所有权修复基础上为 `C.List` 合入 `changedKeys` 增量刷新；最新已发布标签仍为 v1.0.0。副本由 `tools/Sync-LycheeUI.ps1` 从独立源库同步，实际清单与哈希见 [内置 .lock](addon/LycheeGroup/Libs/LycheeUI/.lock)，不将未打标签版本描述为已发布标签。
 
 ## 3. 加载、激活与退出
 

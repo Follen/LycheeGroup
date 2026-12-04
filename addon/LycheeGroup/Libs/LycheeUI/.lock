@@ -2,16 +2,16 @@
   "schema": 1,
   "library": "LycheeUI",
   "status": "frozen",
-  "version": "1.0.1",
-  "note": "V1.0.1 开发候选，未发布标签；修复声明样式、颜色渐变和原生细边框尺寸舍入，并减少默认反馈分配。已验证受影响的通用合同，运行文本使用 LF，当前内容由 SHA-256 固定。",
+  "version": "1.0.2",
+  "note": "V1.0.2 冻结版本（loadVersion 10002）：为 C.List 合入 changedKeys 增量刷新（Keyed Reconciliation），固定行高且 render 未变、无 rowElementKey 时仅重绘脏键及新显/重绑行，变高或切换 render 自动回退全量渲染；兼容正式服（Retail）与无限服（Forever）。运行文本使用 LF，当前内容由 SHA-256 固定。",
   "runtimeFiles": [
     {
       "path": "Components.lua",
-      "sha256": "ec71e2fdc636d5f6f126201dd6b95ca757a2d5e2931cc15d6bda80403723d442"
+      "sha256": "47eccf503056878a01674be5c2986589935fd0392f658155e5172efd19bd7079"
     },
     {
       "path": "Core.lua",
-      "sha256": "a1a7283b2ee2b5321ec8529c034fea45f939525ec7577198839033548de6a3c2"
+      "sha256": "a0620543294ae8f94e4e46b53af24f67632a0d0c285381fc6922ffbec739158c"
     },
     {
       "path": "Elements.lua",
@@ -107,7 +107,7 @@
     },
     {
       "path": "Menu.lua",
-      "sha256": "ba45194d9841a22f10e8ce0aea87a6cc52bbd0b18abfcf2d199133deba1d147a"
+      "sha256": "39612002049c15b4e0628afdfe6d508acec3d747a3644a758e0a5feb69cbf259"
     },
     {
       "path": "Motion.lua",
@@ -130,7 +130,7 @@
       "sha256": "ef3da514cd40133823f37e2d9d9d2fef84603ee7f2e0122bc22c3e0969e9d0ab"
     }
   ],
-  "frozenOn": "2026-10-27",
+  "frozenOn": "2026-12-04",
   "maintenance": {
     "scope": "冻结 runtimeFiles 列出的运行源码、加载清单与通用素材；公开 API 和组件行为以当前 API.md 合同为准。",
     "consumerBoundary": "产品页面、业务数据、品牌图形与轨迹、产品默认样式由消费方维护；消费方开发不得顺带修改或升级共享库。",
@@ -139,7 +139,7 @@
     "validation": "运行文件变化后执行受影响的通用合同验证，核对消费方接入；验证完成后为新版本更新实际文件清单与 SHA-256，并重新冻结。文档修改不改变运行版本；已发布标签和运行内容不原位覆盖。",
     "integrity": "同步前核对冻结清单和哈希；存在差异时定位来源，不通过重写哈希掩盖未经确认的源码变化。运行文本保持 LF。"
   },
-  "loadVersion": 10001,
+  "loadVersion": 10002,
   "repository": "https://github.com/Follen/LycheeUI",
   "tag": null,
   "baseTag": "v1.0.0"

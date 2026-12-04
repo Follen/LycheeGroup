@@ -943,10 +943,11 @@ function C.List(parent,width,height,rowHeight,onSelect,onHover,options)
   end
   row._selected=selected==true;if row._lycheeStyleController then row._lycheeStyleController:Apply(immediate) end
  end
- function list:Refresh(positionOnly)
+ function list:Refresh(positionOnly,changedKeys)
   if self.refreshing then return end
   self.refreshing=true
   local ids=self.ids;local maximum=MaxOffset()
+  if changedKeys and (Variable() or self.rowElementKey) then changedKeys=nil end
   local selectionRow,selectionY
   if self.offset~=FindRow(self.pixelOffset or 0)-1 then self.pixelOffset=RowTop(self.offset+1) or 0 end
   self.pixelOffset=math.max(0,math.min(self.pixelOffset or 0,maximum));self.offset=FindRow(self.pixelOffset)-1
@@ -990,7 +991,8 @@ function C.List(parent,width,height,rowHeight,onSelect,onHover,options)
     end
    end
    row.alternate:SetShown(key~=nil and self.alternateRows~=false and absolute%2==0)
-   if row:IsShown()~=(key~=nil) then row:SetShown(key~=nil) end
+   local wasShown=row:IsShown()
+   if wasShown~=(key~=nil) then row:SetShown(key~=nil) end
    if key and self.geometryOffsets then
     local y=-(RowTop(absolute)-firstTop)
     local p,a,b,x,oldY=row:GetPoint()
@@ -1000,7 +1002,7 @@ function C.List(parent,width,height,rowHeight,onSelect,onHover,options)
     if row:GetHeight()~=body then row:SetHeight(body) end
    end
    if key and (self.render or self.flowText) then
-    if rebound or not positionOnly then
+    if rebound or not positionOnly and (not changedKeys or changedKeys[key] or not wasShown) then
      if list.elementTemplate then local elementKey=list:GetElementKey(key,absolute);if not row._lycheeElementRegistered then C.Element(row,list.elementTemplate,{template=list.elementTemplate,key=elementKey,scope=list.elementScope,slots=list.elementRowSlots or row});row._lycheeElementRegistered=true else C.RekeyElement(row,elementKey,list.elementTemplate) end end
      if self.flowText then
       local flow=self.flowText;local ok,result=pcall(flow.RenderRow,flow,row,key,absolute)
@@ -1069,17 +1071,20 @@ function C.List(parent,width,height,rowHeight,onSelect,onHover,options)
   end
   list.capacity=math.min(list.poolCapacity-1,visible)
  end
- function list:SetItems(ids,render)
+ function list:SetItems(ids,render,changedKeys)
   if self.released then return self end
   local flow=self.flowText;if flow then flow:CaptureAnchor() end
+  local previousRender=self.render
   self.ids=ids;self.render=render;self.geometryDirty=true
   if UI._SyncListHeightConditions then UI:_SyncListHeightConditions(self) end
+  -- Only content updates on a fixed list can reuse the same visible binding.
+  if changedKeys and (previousRender~=render or Variable() or self.rowElementKey) then changedKeys=nil end
   if flow then
    self._flowItemsVersion=(self._flowItemsVersion or 0)+1
    self.geometryOffsets,self.geometryIndices=nil,nil
    flow:Invalidate("items",true)
   end
-  EnsureRows(self:GetHeight());self:Refresh()
+  EnsureRows(self:GetHeight());self:Refresh(false,changedKeys)
  end
  function list:InvalidateTextGeometry(reason)
   if self.flowText then self.flowText:Invalidate(reason or "content") end

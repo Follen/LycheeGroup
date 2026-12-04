@@ -193,5 +193,5 @@ function Library.AttachMenus(UI)
 end
 -- Commit only after all ten definition files completed in manifest order.
 Library.version=private.LycheeUILoadVersion
-Library.versionString="1.0.1"
+Library.versionString="1.0.2"
 private.LycheeUILoad,private.LycheeUILoadVersion=nil,nil
