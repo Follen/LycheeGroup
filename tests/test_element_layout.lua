@@ -7,7 +7,7 @@ local f=dofile("tests/ui_fixture.lua")("zhCN",nil,nil,{schema=1,id="fixture.elem
  ["native.creation.title"]={base={root={alpha=.4,fontSize=27}}},
 }}}})
 local A,U=f.A,f.U
-A:SetSetting("reduceMotion",true);A:Open("settings")
+A:SetSetting("reduceMotion",true);A:Open("settings",{section="interface"})
 local holder=U.pages.settings.controls.font.frame
 check(math.abs(holder.control:GetWidth()-300)<.001 and math.abs(holder.label:GetWidth()-150)<.001,"startup instance geometry survives settings layout")
 A.Notes:Add("ElementOne","Away","first");A.Notes:Add("ElementTwo","Away","second")

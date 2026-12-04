@@ -125,7 +125,7 @@ end
 -- Real settings retain their normal visible/hidden synchronization and reopening.
 for _,locale in ipairs({"zhCN","enUS"}) do
  local f=Fixture(locale,nil,{reduceMotion=true});local a,u,c=f.A,f.U,f.A.Configuration
- a:Open("settings");local settings=u.pages.settings;local sync=settings.Sync;local syncs=0
+ a:Open("settings",{section="browse"});local settings=u.pages.settings;local sync=settings.Sync;local syncs=0
  settings.Sync=function(self,...) syncs=syncs+1;return sync(self,...) end
  local key="settings.find.categories.seasonDungeon.minRating"
  local searches=0;local search=f.G.Search.Search

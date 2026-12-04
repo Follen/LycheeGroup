@@ -847,31 +847,31 @@ end
 function P:DoExport()
 	self:OpenTransfer("export")
 	local notes = A.Notes
- local keys = (notes and notes.List and notes:List()) or {}
-	local records = {}
-	for _, key in ipairs(keys) do
-		local r = notes:Find(key)
-		if r then
-			records[#records + 1] = {
-				name = r.name, server = r.server, timestamp = r.timestamp,
-				reason = r.reason, classSpec = r.classSpec,type=r.type,class=r.class,specID=r.specID,
-			}
-		end
-	end
-	if #records == 0 then
+	local keys = notes and notes.List and notes:List()
+	if not keys or #keys == 0 then
 		UI:SetText(self.tStatus, L.empty)
 		return
 	end
-	local ok, text = pcall(UI.Transfer.Encode, records)
+	local function ExportRecord(key)
+		local r = notes:Find(key)
+		if r then
+			return {
+				name = r.name, server = r.server, timestamp = r.timestamp,
+				reason = r.reason, classSpec = r.classSpec, type = r.type, class = r.class, specID = r.specID,
+			}
+		end
+	end
+	local ok, text, count = pcall(UI.Transfer.EncodeRecords, keys, ExportRecord)
 	if not ok or type(text) ~= "string" or text == "" then
 		UI:SetText(self.tStatus, L.failed)
 		return
 	end
+	if count == 0 then UI:SetText(self.tStatus, L.empty);return end
 	self.tBox.box:SetText(text)
 	self.tBox.box:SetFocus()
 	self.tBox.box:SetCursorPosition(0)
 	self.tBox.box:HighlightText()
-	UI:SetText(self.tStatus, L.count:format(#records))
+	UI:SetText(self.tStatus, L.count:format(count))
 end
 
 function P:DoImport()

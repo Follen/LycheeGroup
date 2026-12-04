@@ -4,6 +4,7 @@ local UI=A.UI
 local C,T,L=UI.C,UI.Theme,UI.L
 local P={section="general"};UI.pages.settings=P
 local zh=A:GetLocale()=="zhCN"
+local emptyRows={}
 local function S(cn,en) return zh and cn or en end
 local sections={
  {"general",S("常规与入口","General")},
@@ -83,7 +84,8 @@ local definitions={
  floating={{"floating",S("显示悬浮窗","Show floating window"),S("查看申请与招募状态，关闭主窗口后仍然显示。","View active applications and recruitment while the main window is closed.")},
  {"floatingCompatibility",S("悬浮窗兼容","Floating window integration"),S("接入第三方 UI 入口，开启时由对方控制大小。","Use a third-party UI entry and its sizing when enabled.")},
  {"floatingScale",S("悬浮窗缩放","Floating window scale"),S("调整悬浮窗大小。","Adjust the floating window size."),"range"},
- {"floatingLocked",S("锁定位置","Lock position"),S("锁定后不能拖动，查看状态和点击入口不受影响。","Lock movement while keeping the status and shortcuts active.")}}}
+ {"floatingLocked",S("锁定位置","Lock position"),S("锁定后不能拖动，查看状态和点击入口不受影响。","Lock movement while keeping the status and shortcuts active.")},
+ {"resetPosition",S("悬浮窗位置","Floating window position"),S("未锁定时拖动荔枝标志，可放在屏幕内任意位置。","Drag the lychee logo to position the window when unlocked."),"action"}}}
 local BODY_WIDTH = T.contentWidth - T.settingsMainX - T.settingsContentInset*2 - 12
 function P:Build(parent)
  local root=CreateFrame("Frame",nil,parent);root:SetAllPoints();self.frame=root
@@ -105,16 +107,25 @@ function P:Build(parent)
  local main=CreateFrame("Frame",nil,root);main:SetSize(T.contentWidth-T.settingsMainX,T.contentHeight);main:SetPoint("TOPLEFT",T.settingsMainX,0);C.Panel(main,"surfaceLow","settingsPanelRadius");self.main=main
  self.heading=C.Text(main,"",24);self.heading:SetPoint("TOPLEFT",T.settingsContentInset,-T.settingsContentInset);C.SetLineHeight(self.heading,32,true)
  self.panels={};self.controls={}
- for _,entry in ipairs(sections) do
-  local panel=CreateFrame("Frame",nil,main);panel:SetSize(BODY_WIDTH,T.contentHeight-120);C.SetPoint(panel,"TOPLEFT",panel:GetParent(),"TOPLEFT",T.settingsContentInset,"settingsPanelTopleftY");self.panels[entry[1]]=panel;UI:Element(panel,"settings.panel","settings",panel,"settings.panel",entry[1]);C.Container(panel,"settings-content")
-  for i,row in ipairs(definitions[entry[1]] or {}) do self:BuildRow(panel,row,i) end
- end
- local reset={"resetPosition",S("悬浮窗位置","Floating window position"),S("未锁定时拖动荔枝标志，可放在屏幕内任意位置。","Drag the lychee logo to position the window when unlocked."),"action"}
- self:BuildRow(self.panels.floating,reset,#definitions.floating+1)
+ self:BuildSection("general")
  self.reloadLanguage=C.Button(self.panels.general,S("重载界面","Reload UI"),T.settingsReloadLanguageWidth,function() C_UI.Reload() end);self.reloadLanguage:SetWidth(T.settingsReloadLanguageWidth)
- self:BuildAbout(self.panels.about)
 self:RegisterBuildElements()
  end
+function P:BuildSection(key)
+ local panel=CreateFrame("Frame",nil,self.main)
+ panel:Hide();panel:SetSize(BODY_WIDTH,(self.layoutHeight or T.contentHeight)-120)
+ C.SetPoint(panel,"TOPLEFT",self.main,"TOPLEFT",T.settingsContentInset,"settingsPanelTopleftY")
+ self.panels[key]=panel
+ UI:Element(panel,"settings.panel","settings",panel,"settings.panel",key);C.Container(panel,"settings-content")
+ if definitions[key] then
+  for i,row in ipairs(definitions[key]) do self:BuildRow(panel,row,i) end
+ elseif key=="about" then
+  self:BuildAbout(panel)
+  UI:ElementFields(self,"settings","aboutHeader aboutBrand otherAddonsHeading","settings")
+ elseif key=="credits" then self:BuildCredits()
+ elseif key=="blocks" then self:BuildBlocks() end
+ return panel
+end
 function P:BuildBlocks()
  local panel=self.panels.blocks
  local toolbar=CreateFrame("Frame",nil,panel);self.blocksToolbar=toolbar
@@ -234,7 +245,6 @@ function P:StopBlocks()
  if self.blocksList then self.blocksList:Clear();for _,row in ipairs(self.blocksList.rows) do row.remove.targetKey=nil end end
 end
 function P:EnterBlocks()
- if not self.blocksList then self:BuildBlocks() end
  self.blocksHeader:SetState(UI:GetTablePrefs("blockedLeaders"))
  if not self.blockGroup then
   local group,err
@@ -597,7 +607,41 @@ function P:BeginBindingCapture()
  end)
  self:Sync()
 end
-function P:LayoutRows()
+local function LayoutSection(self,key)
+ local panel=self.panels[key]
+ local offset=self.bindingNotice and self.bindingNotice:IsShown() and self.bindingNotice:GetHeight()+12 or 0
+ UI.Motion:FinishPlacement(panel)
+ panel.layoutTop=(key=="blocks" and T.settingsContentInset+self.heading:GetHeight()+12 or 80)+offset
+ panel:ClearAllPoints();panel:SetPoint("TOPLEFT",self.main,"TOPLEFT",T.settingsContentInset,-panel.layoutTop);panel:SetHeight((self.layoutHeight or T.contentHeight)-panel.layoutTop-40)
+ local top=0
+ if panel.rowLayout and panel.rowLayout.dirty then panel.rowLayout:Layout() end
+ for _,row in ipairs(panel.rows or emptyRows) do
+  local labelWidth=C.ElementValue(row.frame,"label","width",0);local helpWidth=C.ElementValue(row.frame,"help","width",0)
+  local labelGrow=labelWidth==0 and T.settingsLabelRatio or 0;local helpGrow=helpWidth==0 and 1-T.settingsLabelRatio or 0
+  local control=row.control
+  local naturalWidth=row.range and control.desiredWidth or row.action and math.ceil(C.MeasureTextWidth(control.label))+T.settingsActionTextPadding or row.check and control:GetWidth() or T.settingsControlWidth
+  local controlWidth=C.ElementValue(row.frame,"control","width",naturalWidth)
+  local gap;if not row.range then gap=24+row.controlWidth-controlWidth+(row.check and 12 or 0) end
+  if row.items[1].width~=labelWidth or row.items[1].grow~=labelGrow or row.items[2].width~=helpWidth or row.items[2].grow~=helpGrow or row.items[2].gapAfter~=gap or row.items[3].width~=controlWidth or row.range and row.items[4].width~=control.valueWidth then
+   row.items[1].width,row.items[1].grow,row.items[2].width,row.items[2].grow=labelWidth,labelGrow,helpWidth,helpGrow
+   row.items[2].gapAfter,row.items[3].width=gap,controlWidth
+   if row.range then row.items[4].width=control.valueWidth end
+   row.layout:Invalidate("settings-control")
+  end
+  if row.layout.dirty then row.layout:Layout() end;top=top+row.frame:GetHeight()
+ end
+ if panel.rowLayout and panel.rowLayout.dirty then panel.rowLayout:Layout() end
+ panel.nextRowY=top
+ if self.reloadLanguage:GetParent()==panel then
+  self.reloadLanguage:ClearAllPoints();self.reloadLanguage:SetPoint("TOPRIGHT",panel,"TOPRIGHT",0,-top-16)
+ end
+ if key=="interface" and self.themeReloadHint then
+  self.themeReloadHint:SetWidth(math.max(1,BODY_WIDTH-self.reloadLanguage:GetWidth()-24))
+  self.themeReloadHint:ClearAllPoints();self.themeReloadHint:SetPoint("TOPLEFT",0,-self.panels.interface.nextRowY-16)
+ end
+ if key=="credits" then self:LayoutCredits() end
+end
+function P:LayoutRows(allBuilt)
  local navTop=12
  for _,entry in ipairs(sections) do
   local button=self.nav[entry[1]]
@@ -609,51 +653,25 @@ function P:LayoutRows()
   if entry[3] then button:SetPoint("BOTTOMLEFT",0,12)
   else button:SetPoint("TOPLEFT",0,-navTop);navTop=navTop+button:GetHeight()+4 end
  end
- local offset=self.bindingNotice and self.bindingNotice:IsShown() and self.bindingNotice:GetHeight()+12 or 0
- for key,panel in pairs(self.panels) do
-  UI.Motion:FinishPlacement(panel)
-  panel.layoutTop=(key=="blocks" and T.settingsContentInset+self.heading:GetHeight()+12 or 80)+offset
-  panel:ClearAllPoints();panel:SetPoint("TOPLEFT",self.main,"TOPLEFT",T.settingsContentInset,-panel.layoutTop);panel:SetHeight((self.layoutHeight or T.contentHeight)-panel.layoutTop-40)
-  local top=0
-  if panel.rowLayout and panel.rowLayout.dirty then panel.rowLayout:Layout() end
-  for _,row in ipairs(panel.rows or {}) do
-   local labelWidth=C.ElementValue(row.frame,"label","width",0);local helpWidth=C.ElementValue(row.frame,"help","width",0)
-   local labelGrow=labelWidth==0 and T.settingsLabelRatio or 0;local helpGrow=helpWidth==0 and 1-T.settingsLabelRatio or 0
-   local control=row.control
-   local naturalWidth=row.range and control.desiredWidth or row.action and math.ceil(C.MeasureTextWidth(control.label))+T.settingsActionTextPadding or row.check and control:GetWidth() or T.settingsControlWidth
-   local controlWidth=C.ElementValue(row.frame,"control","width",naturalWidth)
-   local gap;if not row.range then gap=24+row.controlWidth-controlWidth+(row.check and 12 or 0) end
-   if row.items[1].width~=labelWidth or row.items[1].grow~=labelGrow or row.items[2].width~=helpWidth or row.items[2].grow~=helpGrow or row.items[2].gapAfter~=gap or row.items[3].width~=controlWidth or row.range and row.items[4].width~=control.valueWidth then
-    row.items[1].width,row.items[1].grow,row.items[2].width,row.items[2].grow=labelWidth,labelGrow,helpWidth,helpGrow
-    row.items[2].gapAfter,row.items[3].width=gap,controlWidth
-    if row.range then row.items[4].width=control.valueWidth end
-    row.layout:Invalidate("settings-control")
-   end
-   if row.layout.dirty then row.layout:Layout() end;top=top+row.frame:GetHeight()
-  end
-  if panel.rowLayout and panel.rowLayout.dirty then panel.rowLayout:Layout() end
-  panel.nextRowY=top
+ LayoutSection(self,self.section)
+ if allBuilt then
+  for key in pairs(self.panels) do if key~=self.section then LayoutSection(self,key) end end
  end
- local reloadPanel=self.reloadLanguage:GetParent()
- self.reloadLanguage:ClearAllPoints();self.reloadLanguage:SetPoint("TOPRIGHT",reloadPanel,"TOPRIGHT",0,-reloadPanel.nextRowY-16)
- if self.themeReloadHint then
-  self.themeReloadHint:SetWidth(math.max(1,BODY_WIDTH-self.reloadLanguage:GetWidth()-24))
-  self.themeReloadHint:ClearAllPoints();self.themeReloadHint:SetPoint("TOPLEFT",0,-self.panels.interface.nextRowY-16)
- end
- self:LayoutCredits()
 end
 local function SizePage(self,width,height)
  self.layoutHeight=height;BODY_WIDTH=width-T.settingsMainX-T.settingsContentInset*2-12
  self.rail:SetHeight(height);self.main:SetSize(width-T.settingsMainX,height)
  for _,panel in pairs(self.panels) do
   panel:SetWidth(BODY_WIDTH)
-  for _,row in ipairs(panel.rows or {}) do
+  for _,row in ipairs(panel.rows or emptyRows) do
    row.controlWidth=C.ElementValue(row.frame,"control","width",T.settingsControlWidth)
   end
  end
- self.aboutHeader:SetWidth(BODY_WIDTH);self.aboutValues.name:SetWidth(BODY_WIDTH-84)
- self.otherAddonsHeading:SetWidth(BODY_WIDTH-24)
- for _,row in ipairs(self.otherAddons) do row.frame:SetWidth(BODY_WIDTH);row.title:SetWidth(BODY_WIDTH-84);row.summary:SetWidth(BODY_WIDTH-96) end
+ if self.aboutHeader then
+  self.aboutHeader:SetWidth(BODY_WIDTH);self.aboutValues.name:SetWidth(BODY_WIDTH-84)
+  self.otherAddonsHeading:SetWidth(BODY_WIDTH-24)
+  for _,row in ipairs(self.otherAddons) do row.frame:SetWidth(BODY_WIDTH);row.title:SetWidth(BODY_WIDTH-84);row.summary:SetWidth(BODY_WIDTH-96) end
+ end
  if self.bindingNotice then self.bindingNotice:SetWidth(BODY_WIDTH) end
  if self.blocksList then
   self.blocksEmpty:SetWidth(BODY_WIDTH);self.blocksList:SetWidth(BODY_WIDTH+12)
@@ -661,7 +679,7 @@ local function SizePage(self,width,height)
 end
 function P:LayoutSize(width,height)
  SizePage(self,width,height)
- self:LayoutRows()
+ self:LayoutRows(true)
  if self.blocksList then
   self:LayoutBlocks()
   if self.section=="blocks" then self.blocksList:Refresh() end
@@ -671,20 +689,24 @@ UI:ApplyElementScope("settings")
  end
 function P:LayoutFont(width,height)
  SizePage(self,width or UI.content:GetWidth(),height or UI.content:GetHeight())
- self:Sync()
+ self:Sync(true)
  if self.blocksList and self.section~="blocks" then self:LayoutBlocks() end
 UI:ApplyElementScope("settings")
  end
 function P:SelectSection(key)
+ if not self.nav[key] then key="general" end
  local changed=self.section~=key
- if changed then self:CancelBindingCapture(true);self:StopBlocks();self:CloseLinkCopy(true);self:StopSoundPreview() end
- for _,panel in pairs(self.panels) do UI.Motion:FinishPlacement(panel) end
+ if changed then
+  UI:CloseMenu();self:CancelBindingCapture(true);self:StopBlocks();self:CloseLinkCopy(true);self:StopSoundPreview()
+  local previous=self.panels[self.section];UI.Motion:FinishPlacement(previous);previous:Hide()
+ end
+ local panel=self.panels[key] or self:BuildSection(key)
  if key=="notifications" then self.frame:RegisterEvent("CVAR_UPDATE") else self.frame:UnregisterEvent("CVAR_UPDATE") end
- self.section=key;for id,panel in pairs(self.panels) do panel:SetShown(id==key);self.nav[id]:SetActive(id==key);UI:Color(self.nav[id].label,id==key and "text" or "muted") end
+ self.section=key;for id,button in pairs(self.nav) do button:SetActive(id==key);UI:Color(button.label,id==key and "text" or "muted") end
  for _,entry in ipairs(sections) do if entry[1]==key then UI:SetText(self.heading,entry[2]);break end end
  if key=="blocks" then self:EnterBlocks() end
- if key=="credits" and not self.credits then self:BuildCredits() end
  self:Sync()
+ panel:Show()
  if changed then UI.Motion:Reveal(self.panels[key],"TOPLEFT",self.main,"TOPLEFT",T.settingsContentInset,-self.panels[key].layoutTop,4,0,.14) end
 UI:ApplyElementScope("settings")
  end
@@ -693,7 +715,7 @@ function P:ReflowMetrics(width,height)
  self.rail:SetWidth(T.settingsSidebarWidth);self.main:SetPoint("TOPLEFT",T.settingsMainX,0)
  self.heading:SetPoint("TOPLEFT",T.settingsContentInset,-T.settingsContentInset)
  for _,button in pairs(self.nav) do button:SetWidth(T.settingsSidebarWidth) end
- if self.section~="about" then self:RefreshAbout() end
+ if self.aboutHeader and self.section~="about" then self:RefreshAbout() end
  if self.blocksHeader then
   self.blocksHeader:Layout(self.blocksList:GetWidth()-C.listRightInset)
   self.blocksList:Refresh(true)
@@ -701,33 +723,44 @@ function P:ReflowMetrics(width,height)
 UI:ApplyElementScope("settings")
  end
 
-function P:Sync()
- local themeStatus=A.API.Theme:GetStatus()
- for key,entry in pairs(self.controls) do
-  local c,row=entry.widget,entry.definition
-  local value
-  if key=="theme" then value=themeStatus.next.id or A.ThemeDefaults.id elseif key=="channelVolume" then value=self:GetChannelVolume() else value=A:GetSetting(key) end
-  if row[4]=="binding" then
-   local text=self.bindingCapture and A.L.bindingListen or A.L.bindingCurrent:format(A.Bindings:Text())
-   local conflict=not A.Bindings:Keys() and A.Bindings:Conflict(A.Bindings.defaultKey)
-   if not self.bindingCapture and conflict then text=text.."\n"..A.L.bindingDefaultConflict:format(GetBindingName(conflict)) end
-   UI:SetText(entry.help,text)
-   UI:SetText(c.label,self.bindingCapture and S("按下新按键…","Press a key…") or A.L.bindingChange)
-  elseif row[4]=="range" then c:LayoutValueWidth();if not c:IsDragging() then c:SetValue(value);UI:SetText(c.valueLabel,value.."%") end
-  elseif row[4] then
-   local label
-   if key=="font" then label=A.Fonts:ChoiceLabel(value)
-   else local choices=type(row[4])=="function" and row[4]() or row[4];for _,choice in ipairs(choices) do if choice.value==value then label=choice.label;break end end end
-   c:SetValue(value,label)
-  else c:SetValue(value==true);UI:SetText(c.label,value and S("已开启","On") or S("已关闭","Off"));c:SetWidth(math.ceil(c.label:GetStringWidth())+c.track:GetWidth()+36) end
+local function SyncControls(self,section,themeStatus)
+ for _,row in ipairs(definitions[section] or emptyRows) do
+  local key=row[1]
+  local entry=self.controls[key]
+  if entry then
+   local c=entry.widget
+   local value
+   if key=="theme" then value=themeStatus.next.id or A.ThemeDefaults.id elseif key=="channelVolume" then value=self:GetChannelVolume() else value=A:GetSetting(key) end
+   if row[4]=="binding" then
+    local text=self.bindingCapture and A.L.bindingListen or A.L.bindingCurrent:format(A.Bindings:Text())
+    local conflict=not A.Bindings:Keys() and A.Bindings:Conflict(A.Bindings.defaultKey)
+    if not self.bindingCapture and conflict then text=text.."\n"..A.L.bindingDefaultConflict:format(GetBindingName(conflict)) end
+    UI:SetText(entry.help,text)
+    UI:SetText(c.label,self.bindingCapture and S("按下新按键…","Press a key…") or A.L.bindingChange)
+   elseif row[4]=="range" then c:LayoutValueWidth();if not c:IsDragging() then c:SetValue(value);UI:SetText(c.valueLabel,value.."%") end
+   elseif row[4] then
+    local label
+    if key=="font" then label=A.Fonts:ChoiceLabel(value)
+    else local choices=type(row[4])=="function" and row[4]() or row[4];for _,choice in ipairs(choices) do if choice.value==value then label=choice.label;break end end end
+    c:SetValue(value,label)
+   else c:SetValue(value==true);UI:SetText(c.label,value and S("已开启","On") or S("已关闭","Off"));c:SetWidth(math.ceil(c.label:GetStringWidth())+c.track:GetWidth()+36) end
+  end
  end
+ if section~="floating" then return end
  local floatingScale=self.controls.floatingScale.widget
  local scaleAvailable=not A:GetSetting("floatingCompatibility")
  floatingScale.slider:EnableMouse(scaleAvailable)
  floatingScale.progress:SetShown(scaleAvailable)
  floatingScale.thumb:SetVertexColor(unpack(scaleAvailable and T.accent or T.disabled))
  UI:Color(floatingScale.valueLabel,scaleAvailable and "muted" or T.disabled)
- local pendingTheme=themeStatus.reloadRequired
+end
+function P:Sync(allBuilt)
+ local themeStatus=self.panels.interface and A.API.Theme:GetStatus()
+ SyncControls(self,self.section,themeStatus)
+ if allBuilt then
+  for key in pairs(self.panels) do if key~=self.section then SyncControls(self,key,themeStatus) end end
+ end
+ local pendingTheme=themeStatus and themeStatus.reloadRequired
  local themeMessage=self.themeSelectionError or S("主题已保存，重载界面后生效。","Theme saved. Reload the UI to apply it.")
  if (pendingTheme or self.themeSelectionError) and not self.themeReloadHint then
   self.themeReloadHint=C.Text(self.panels.interface,S("主题已保存，重载界面后生效。","Theme saved. Reload the UI to apply it."),14,"muted",BODY_WIDTH,20)
@@ -737,9 +770,9 @@ function P:Sync()
  if self.themeReloadHint then UI:SetText(self.themeReloadHint,themeMessage);self.themeReloadHint:SetShown(pendingTheme or self.themeSelectionError~=nil) end
  -- Language belongs to General; a pending theme belongs to Appearance.
  -- Reuse the action while keeping each reload reason in its own section.
- self.reloadLanguage:SetParent(self.section=="general" and self.panels.general or self.panels.interface)
+ if self.section=="interface" or self.section=="general" then self.reloadLanguage:SetParent(self.panels[self.section]) end
  self.reloadLanguage:SetShown(self.section=="general" and A:NeedsLanguageReload() or self.section=="interface" and pendingTheme)
- self:LayoutRows()
+ self:LayoutRows(allBuilt)
  if self.section=="about" then self:RefreshAbout() end
  if self.section=="blocks" then self:RefreshBlocks() end
 UI:ApplyElementScope("settings")
@@ -831,7 +864,7 @@ function P:Leave()
  self:StopBlocks()
  self.frame:UnregisterEvent("UPDATE_BINDINGS");self.frame:UnregisterEvent("CVAR_UPDATE")
  self.aboutClicks=0;self:HideDedicationToast()
- self.controls.uiScale.widget:FinishDrag(false)
+ if self.controls.uiScale then self.controls.uiScale.widget:FinishDrag(false) end
  self:CancelBindingCapture(true)
  for _,panel in pairs(self.panels) do UI.Motion:FinishPlacement(panel) end
 end
@@ -840,6 +873,6 @@ end
 
 
 function P:RegisterBuildElements()
-UI:ElementFields(self,"settings","frame rail main heading reloadLanguage blocksToolbar blocksCount blocksClear blocksHeader blocksEmpty aboutHeader aboutBrand otherAddonsHeading dedicationToast bindingNotice cancelBinding overwriteBinding","settings")
+UI:ElementFields(self,"settings","frame rail main heading reloadLanguage blocksToolbar blocksCount blocksClear blocksHeader blocksEmpty dedicationToast bindingNotice cancelBinding overwriteBinding","settings")
  if self.blocksList then UI:ElementList(self.blocksList,"settings.blocksList","settings","settings.block") end
 end

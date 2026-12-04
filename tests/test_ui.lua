@@ -178,7 +178,7 @@ do
  C_AddOns.GetAddOnMetadata=function(addon,key) T.eq(addon,"LycheeGroup");return metadata[key] end
  T.ok(settings.nav.about,"About is part of the existing Settings sidebar")
  settings.nav.about:Fire("OnClick","LeftButton")
- T.eq(settings.section,"about");T.eq(settings.panels.about:IsShown(),true);T.eq(settings.panels.browse:IsShown(),false)
+ T.eq(settings.section,"about");T.eq(settings.panels.about:IsShown(),true);T.eq(settings.panels.general:IsShown(),false);T.eq(settings.panels.browse,nil)
  T.eq(settings.heading:GetText(),"关于");T.eq(settings.nav.about.active,true)
  T.eq(settings.aboutValues.name:GetText(),metadata.Title);T.eq(settings.aboutValues.version:GetText(),metadata.Version,"About reads the installed addon's TOC version")
  T.eq(settings.aboutValues.author:GetText(),metadata.Author or U.L.metadataMissing,"missing author metadata is not replaced with an invented identity")

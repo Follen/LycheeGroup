@@ -395,6 +395,7 @@ for _,locale in ipairs({"zhCN","enUS"}) do
   check(top(create.titleLabel)==92 and top(create.titleShell)==116,"returning to 100% retains enlarged form geometry")
   a:SetSetting("fontScale",percent);a:Open("settings",{section="interface"})
   local settings=u.pages.settings
+  for _,section in ipairs({"browse","memberIcons","notifications","notes","floating","interface"}) do settings:SelectSection(section) end
   local panel=settings.panels.interface
   check(#panel.rows==5,"interface settings group theme, font, font size, window scale and motion together")
   local previous

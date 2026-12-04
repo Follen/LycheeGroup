@@ -31,12 +31,15 @@ local stats,depth,child={},0,{}
 local function Watch(object,key,label)
  local fn=object[key];if type(fn)~='function' then return end
  label=label or key;local row={label=label,calls=0,inclusive=0,exclusive=0};stats[#stats+1]=row
- object[key]=function(...)
-  depth=depth+1;local level=depth;child[level]=0;local before=collectgarbage('count')
-  local a,b,c,d=fn(...)
-  local delta=collectgarbage('count')-before;row.calls=row.calls+1;row.inclusive=row.inclusive+delta;row.exclusive=row.exclusive+delta-child[level]
+ local function Finish(before,...)
+  local delta=collectgarbage('count')-before;row.calls=row.calls+1;row.inclusive=row.inclusive+delta;row.exclusive=row.exclusive+delta-child[depth]
   depth=depth-1;if depth>0 then child[depth]=(child[depth] or 0)+delta end
-  if key=="MeasureText" then return a,b end;return a
+  return ...
+ end
+ object[key]=function(...)
+  depth=depth+1;child[depth]=0
+  local before=collectgarbage('count')
+  return Finish(before,fn(...))
  end
 end
 for name,fn in pairs(U.C) do if type(fn)=='function' then Watch(U.C,name,'C.'..name) end end

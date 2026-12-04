@@ -1410,8 +1410,10 @@ function P:BuildPicker()
   if not f:IsMouseOver() and not P.rail:IsMouseOver() and not insideMenu then P:ClosePicker() end
  end)
  self.refreshPickerScores=function() P:RefreshPicker() end
- f:HookScript("OnShow",function() P:RefreshPicker() end)
+ self.pickerDirty=true
+ f:HookScript("OnShow",function() if P.pickerDirty then P:RefreshPicker() end end)
  f:HookScript("OnHide",function()
+  P.pickerDirty=true
   P:StopPickerScores()
   for _,row in ipairs(P.activities.rows) do CancelGroupChoicePress(row.multiSelect) end
  end)
@@ -1525,6 +1527,8 @@ function P:RefreshPicker()
   state.confirmedChoice=ChoiceSnapshot(state);self.restoringChoice=nil
  end
  if not self.picker then return end
+ if not self.picker:IsVisible() then self.pickerDirty=true;return end
+ self.pickerDirty=nil
  self.refreshingPicker=true
  self:SyncPickerScores()
  if multiGroups and not self.draftGroupKeys then
@@ -1635,8 +1639,10 @@ function P:SelectCategory(key,row)
  if changed or not self.picker:IsShown() then
   self.draftGroupKeys=nil
  end
- self:RefreshPicker();self:UpdateFilters(true)
- if changed or not self.picker:IsShown() then self.picker:Show();self.picker:RegisterEvent("GLOBAL_MOUSE_DOWN");M:Reveal(self.picker,"TOPLEFT",self.rail,"TOPRIGHT",T.findPickerGap,-self.pickerY,0,T.findPickerMotionOffset,T.findPickerMotionDuration) else self:ClosePicker() end
+ local open=changed or not self.picker:IsShown()
+ if self.picker:IsShown() then self:RefreshPicker() else self.picker:Show() end
+ self:UpdateFilters(true)
+ if open then self.picker:RegisterEvent("GLOBAL_MOUSE_DOWN");M:Reveal(self.picker,"TOPLEFT",self.rail,"TOPRIGHT",T.findPickerGap,-self.pickerY,0,T.findPickerMotionOffset,T.findPickerMotionDuration) else self:ClosePicker() end
 end
 function P:RememberCategory()
  if not A:GetSetting("rememberFilters") then return end
@@ -2261,6 +2267,8 @@ function P:Leave()
  self:DismissApplicationNotice()
  if self.unsub then self.unsub();self.unsub=nil end;if self.notesUnsub then self.notesUnsub();self.notesUnsub=nil end
  self.results:Clear();self.appList:Clear();self.seasonCategories:Clear();self.categories:Clear();if self.picker then self.activities:Clear();self:ClosePicker() end;M:FinishPlacement(self.filterPanel);self.filterPanel:Hide()
+ wipe(self.catMap)
+ if self.activityMap then wipe(self.activityMap) end
  StopCountdown();StopDeclineClock();M:Waiting(self.busyIcon,false);M:Spin(self.refreshIcon,false);self.busyState=nil
  wipe(state.apps);wipe(state.appIDs);state.selected=nil
  if self.sortedResults then wipe(self.sortedResults);wipe(self.sortValues);wipe(self.sortCautions) end

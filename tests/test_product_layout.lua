@@ -13,6 +13,8 @@ local function Calls(page,method,run)
  return n
 end
 local notes,settings,create=U.pages.notes,U.pages.settings,U.pages.create
+settings:SelectSection('browse')
+settings:SelectSection('interface')
 check(#notes.list.rows==2 and #notes.historyList.rows==2,'Empty Notes lists retain two spare rows and grow when records arrive')
 check(Calls(notes,'LayoutRows',function()notes:ReflowMetrics(width,height)end)==1,'Notes composite measures rows once')
 check(Calls(settings,'LayoutRows',function()settings:ReflowMetrics(width,height)end)==1,'Settings composite measures rows once')
@@ -45,11 +47,12 @@ local function Navigate()for _,name in ipairs({'find','create','notes','settings
 check(Calls(notes,'LayoutRows',Navigate)==1,'Public navigation measures Notes once after entering')
 check(Calls(settings,'LayoutRows',Navigate)==1,'Public navigation synchronizes and measures Settings once')
 check(Calls(create,'LayoutRosterCard',Navigate)==1,'Public navigation positions the final Create roster once')
-settings:SelectSection('browse')
+settings:SelectSection('memberIcons')
 local toggle=settings.controls.relations.widget
 local previousValue=toggle.value
 check(Calls(settings,'Sync',function()toggle:Fire('OnClick','LeftButton')end)==1,'A real settings check click synchronizes the changed setting once')
 check(toggle.value==not previousValue and A:GetSetting('relations')==toggle.value,'The settings check click commits its value and keeps its control current')
+settings:SelectSection('browse')
 local masked=settings.controls.rememberFilters.widget
 check(Calls(settings,'Sync',function()masked:Fire('OnClick','LeftButton')end)==1,'A session-masked settings click still restores the effective value once')
 check(masked.value==true and A:GetSetting('rememberFilters')==true,'A higher-priority session setting remains the displayed effective value')

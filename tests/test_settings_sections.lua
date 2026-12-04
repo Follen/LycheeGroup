@@ -90,7 +90,10 @@ for _,locale in ipairs({"zhCN","enUS"}) do
   check(p.credits==nil,tag..": contributor portraits are created before opening Credits")
   local seen={};local count=0
   for _,section in ipairs(sections) do
-   local key,rows=section[1],section[4];local panel=p.panels[key]
+   local key,rows=section[1],section[4]
+   if key~="general" then check(not p.panels[key],tag..": unopened settings category was built: "..key) end
+   p:SelectSection(key)
+   local panel=p.panels[key]
    check(p.nav[key].label:GetText()==section[locale=="zhCN" and 2 or 3],tag..": category name is unclear or misplaced")
    check(#(panel.rows or {})==#rows,tag..": category has unexpected settings: "..key)
    for index,setting in ipairs(rows) do
@@ -102,7 +105,6 @@ for _,locale in ipairs({"zhCN","enUS"}) do
      check(not seen[setting],tag..": duplicate setting: "..setting);seen[setting]=true;count=count+1
     end
    end
-   p:SelectSection(key)
    check(p.section==key and p.nav[key].active and p.heading:GetText()==p.nav[key].label:GetText(),tag..": an existing section shortcut no longer selects its category")
    for other,otherPanel in pairs(p.panels) do check(otherPanel:IsShown()==(other==key),tag..": a hidden category leaks content") end
   end

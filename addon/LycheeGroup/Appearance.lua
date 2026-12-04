@@ -365,7 +365,7 @@ function A:OnConfigurationChanged(changes)
  if ui and ui.frame then
   if window then ui:LoadWindowSize();ui:RefreshWindowSize() end
   if (next(changedTables) or rail) and ui.OnLayoutPreferencesChanged then ui:OnLayoutPreferencesChanged(changedTables,rail) end
-  if settings and not changes["settings.font"] and not changes["settings.fontScale"] and ui.pages.settings.frame then ui.pages.settings:Sync() end
+  if settings and not changes["settings.font"] and not changes["settings.fontScale"] and ui.pages.settings.frame then ui.pages.settings:Sync(true) end
  end
 end
 A.API=A.API or {}

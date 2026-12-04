@@ -17,7 +17,7 @@ local function Theme(id,alpha)
 end
 local f=fixture("enUS",nil,nil,Theme("fixture.before",.43))
 local A,U,G=f.A,f.U,f.G
-A:SetSetting("reduceMotion",true);A:Open("settings")
+A:SetSetting("reduceMotion",true);A:Open("settings",{section="interface"})
 local label=U.pages.settings.controls.font.frame.label
 local grip=U.resizeHandle
 local function Alpha(target,value,message) check(math.abs(target:GetAlpha()-value)<.001,message) end
@@ -68,7 +68,7 @@ check(U.windowWidth~=before,"user window resizing remains immediate")
 local saved,preferences=A.db,A.charPrefs
 U:Hide(true)
 local nextSession=fixture("enUS",preferences,saved)
-nextSession.A:Open("settings")
+nextSession.A:Open("settings",{section="interface"})
 check(math.abs(nextSession.U.pages.settings.controls.font.frame.label:GetAlpha()-.71)<.001,"a new startup applies the selected imported theme")
 check(nextSession.U.Theme.brand[1]==.71,"the reloaded context has the new tokens")
 local reloaded=nextSession.U.C.Button(nextSession.U.frame,"Reloaded",80)

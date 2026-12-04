@@ -25,7 +25,7 @@ local ESCAPES = { ['\\'] = '\\\\', ['"'] = '\\"', ['\n'] = '\\n', ['\r'] = '\\r'
 local function EscapeString(s) return '"' .. s:gsub('[\\"\n\r]', ESCAPES) .. '"' end
 
 -- 顺序整数键为 true 时输出数组,否则输出对象;键名按字符串转义。
-local function Serialize(t, write)
+local function Serialize(t, write, recordForKey)
 	local out, block, used = not write and {}, {}, 0
 	local function Flush()
 		local chunk = table.concat(block, "", 1, used)
@@ -77,9 +77,25 @@ local function Serialize(t, write)
 			Emit("}")
 		end
 	end
-	Table(t)
+	local count
+	if recordForKey then
+		count = 0
+		Emit("[")
+		for _, key in ipairs(t) do
+			local record = recordForKey(key)
+			if record then
+				if count > 0 then Emit(",") end
+				Table(record)
+				count = count + 1
+			end
+		end
+		Emit("]")
+	else
+		Table(t)
+	end
 	if used > 0 then Flush() end
 	if not write then return table.concat(out) end
+	return count
 end
 function Transfer.Serialize(t) return Serialize(t) end
 
@@ -165,7 +181,7 @@ end
 
 -- ---------------------------------------------------------------- Base64
 
-local function EncodeBase64(records)
+local function EncodeBase64(records, recordForKey)
 	local out, block, used = { PREFIX }, {}, 0
 	local char, floor, byte = string.char, math.floor, string.byte
 	local tail = ""
@@ -187,10 +203,10 @@ local function EncodeBase64(records)
 		end
 		tail = data:sub(limit + 1)
 	end
-	Serialize(records, Write)
+	local count = Serialize(records, Write, recordForKey)
 	if tail ~= "" then Write("", true) end
 	if used > 0 then out[#out + 1] = table.concat(block, "", 1, used) end
-	return table.concat(out)
+	return table.concat(out), count
 end
 
 local function DecodeBase64(payload, first, last)
@@ -226,7 +242,13 @@ end
 
 function Transfer.Encode(records)
 	if type(records) ~= "table" then records = {} end
-	return EncodeBase64(records)
+	return (EncodeBase64(records))
+end
+
+-- The export dialog supplies its lookup and projection. Only the current
+-- record survives until the serializer has emitted its fields.
+function Transfer.EncodeRecords(keys, recordForKey)
+	return EncodeBase64(keys, recordForKey)
 end
 
 -- 非法输入统一返回 nil + "invalidData"(UI.L 键),不区分失败细节。

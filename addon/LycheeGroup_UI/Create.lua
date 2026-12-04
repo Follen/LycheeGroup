@@ -1154,6 +1154,10 @@ local function RefreshMode(self)
  local editing=state.editing or not listing;self.formFrame:SetShown(editing);self.manage:SetShown(not editing);self.formCancel:SetShown(state.editing)
  group:SetApplicantView(self,not editing and self.unsub~=nil)
  if editing then
+  if not listing and (not self.appIDs or #self.appIDs>0) then
+   self.applicantTimeModes=nil
+   self:LayoutBatches({})
+  end
   UI:SetText(self.heading,state.editing and L.update or L.create);UI:SetText(self.publish.label,state.editing and L.update or L.publish)
   if not canManage then UI.Native:ReleaseCreation();self:ValidateForm(true)
   elseif UI.Native.owner~=self then self:PrepareForm(state.editing)
@@ -1167,12 +1171,14 @@ local function RefreshMode(self)
   UI:SetText(self.sMeta,(ActivityLabel(group and group.name or listing.activityName) or "")..(difficulty and " · "..difficulty or "").." · "..L.requiredItemLevel.." "..(listing.requiredItemLevel or 0))
  end
 end
-function P:RefreshMode()
+function P:RefreshMode(applicantsChanged)
+ if applicantsChanged then self.applicantsDirty=true end
  RefreshMode(self)
  RefreshRosterPresentation(self)
  RefreshFavorites(self)
  FinishRosterPresentation(self)
  UI:RefreshWindowSize()
+ if self.applicantsDirty and self.manage:IsVisible() then self:RefreshApplicants() end
 UI:ApplyElementScope("create")
  end
 function P:Submit()
@@ -1188,11 +1194,10 @@ function P:Submit()
  local listingChanged=self.submissionListingChanged;self.submissionListingChanged=nil
  -- A failed cross-faction recreation may remove the listing. Consume that
  -- notification while the submission still owns the draft's current values.
- if not ok and listingChanged then self:RefreshMode();self:RefreshApplicants() end
+ if not ok and listingChanged then self:RefreshMode(true) end
  self.submitting=nil
  if ok then
-  self.validationSubmitted=nil;state.editing=false;self:RefreshMode()
-  if listingChanged then self:RefreshApplicants() end
+  self.validationSubmitted=nil;state.editing=false;self:RefreshMode(listingChanged)
  else self:ValidateForm();state.submissionError=reason or L.failed;self:SetFormError(state.submissionError) end
 end
 local function ApplicantMarkInputs(member)
@@ -1213,6 +1218,7 @@ local function ApplicantLayoutMatches(layout,members)
  return true
 end
 function P:LayoutBatches(ids)
+ if self.applicantsDirty and not ids then return end
  ids=ids or self.appIDs
  if not ids then return end
  -- Header layout may synchronously repaint after a missing applicant triggers
@@ -1272,6 +1278,7 @@ function P:LayoutBatches(ids)
 end
 function P:RefreshApplicants()
  if UI.hiding then return end
+ if not self.manage:IsVisible() then self.applicantsDirty=true;return end
  UI.Motion:Stop(self.batchScroll);self.batchScrollTarget=nil
  local group=UI:GetGroup()
  local listing=group:GetListing();local activity=listing and group.Catalog:GetActivity(listing.activityID)
@@ -1322,7 +1329,12 @@ function P:RefreshApplicants()
   local x,y=group:GetApplicant(a),group:GetApplicant(b)
   return x.displayOrderID==y.displayOrderID and a>b or x.displayOrderID<y.displayOrderID
  end)
+ self.applicantsDirty=nil
  self:LayoutBatches(ids)
+ if self.targetApplicantID then
+  local target=self.batchLayouts[self.targetApplicantID];self.targetApplicantID=nil
+  if target then self:SetBatchOffset(self.batchTops[target.index],false) end
+ end
  self.empty:SetShown(#ids==0);UI:SetText(self.appCount,L.applicantCount:format(#ids))
  for key,b in pairs(self.roleFilters) do b:SetActive(key=="ALL" and not state.roles and not state.buffClasses or state.roles and state.roles[key]==true or false) end
  UI.Tooltip:RefreshApplicant()
@@ -1343,6 +1355,7 @@ function P:SetBatchOffset(value,animate)
  end)
 end
 function P:RenderBatches()
+ if self.applicantsDirty and self.appIDs and #self.appIDs>0 then return end
  local offset=self.batchScroll:GetVerticalScroll();local bound=0
  local layout=self.applicantColumns or columns
  local first,last
@@ -1458,15 +1471,16 @@ function P:Enter(context)
  if not self.unsub then self.unsub=group:Subscribe(function(kind)
   if kind=="listing" and P.submitting then P.submissionListingChanged=true;return end
   if UI.hiding then return end
-  if kind=="listing" or kind=="permissions" then P:RefreshMode();P:RefreshApplicants() elseif kind=="applicants" or kind=="applicant" then P:RefreshApplicants() elseif kind=="roster" then P:RefreshRoster(true) elseif kind=="relations" then P:OnNotesChanged() elseif kind=="creationPresets" then P:RefreshFavorites() elseif kind=="activities" then if P.formFrame:IsShown() then P:RefreshPicker() else P:RefreshRosterPresentation() end end
+  if kind=="listing" or kind=="permissions" then P:RefreshMode(true) elseif kind=="applicants" or kind=="applicant" then P:RefreshApplicants() elseif kind=="roster" then P:RefreshRoster(true) elseif kind=="relations" then P:OnNotesChanged() elseif kind=="creationPresets" then P:RefreshFavorites() elseif kind=="activities" then if P.formFrame:IsShown() then P:RefreshPicker() else P:RefreshRosterPresentation() end end
  end) end
  self:WatchNotes()
  RefreshMode(self);RefreshRoster(self);RefreshFavorites(self);FinishRosterPresentation(self)
  UI:RefreshWindowSize()
+ if context and context.applicantID then self.targetApplicantID=context.applicantID end
  self:RefreshApplicants()
- if context and context.applicantID then for i,id in ipairs(self.appIDs) do if id==context.applicantID then self:SetBatchOffset(self.batchTops[i],false);break end end end
 end
 function P:Leave()
+ self.applicantsDirty,self.targetApplicantID=nil,nil
  self.buffSnapshot,self.buffActivityID=nil,nil
  self.applicantTimeModes=nil
  self.applicantTable:StopDrag(true)
