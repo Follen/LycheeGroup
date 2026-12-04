@@ -7,6 +7,7 @@
 ### 维护
 
 - 通过 `tools/Sync-LycheeUI.ps1` 将内置共享库同步升级至 LycheeUI 1.0.2（`loadVersion: 10002`），合入 `C.List` 的 `changedKeys` 增量刷新支持并核对 `.lock` 冻结清单与离线测试。
+- 迁入项目级 `pstack` 全套与 `be-delusional` 技能及 `.agents/pstack-models.md` 模型配置并纳入 Git 跟踪，在 `Agents.md` 补充项目级 Skills 路由与 T3 Code（Antigravity／Codex）映射，确保新建 worktree 开箱可用。
 
 ## 1.3.2 - 2026-11-05
 
