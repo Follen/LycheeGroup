@@ -135,8 +135,19 @@ record.maxNumPlayers=30;record.categoryID=3;Render()
 Check(CrownCount()==0,"raid role summaries never retain a member crown")
 for _,slot in ipairs(row.roster.slots) do Check(not slot.icon.memberBorder:IsShown(),"raid role summaries do not retain member borders") end
 record.maxNumPlayers=5;record.categoryID=2;record.numMembers=5;record.details.members=members;Render()
-local nodes=#f.S.nodes;for _=1,20 do Render() end
+local nodes=#f.S.nodes
+local maskWrites,borderWrites=0,0
+for _,slot in ipairs(row.roster.slots) do
+ local mask=slot.icon._lycheeMask
+ local setMask=mask.SetTexture
+ mask.SetTexture=function(self,...) maskWrites=maskWrites+1;return setMask(self,...) end
+ local b=slot.icon.memberBorder
+ local setBorder=b.SetTexture
+ b.SetTexture=function(self,...) borderWrites=borderWrites+1;return setBorder(self,...) end
+end
+for _=1,20 do Render() end
 Check(#f.S.nodes==nodes,"repeated native updates reuse masks, borders and crowns")
+Check(maskWrites==0 and borderWrites==0,"unchanged member shapes skip redundant mask and border texture writes")
 Near(applied.roster:GetScale(),1,"new result styles do not resize the application roster")
 for _,slot in ipairs(applied.roster.slots) do Check(slot.icon.memberBorder==nil and slot.icon.memberLeaderMark==nil,"application members keep their original artwork") end
 local unrelated=U.C.GameIcon(UIParent,24);U:SetMemberIcon(unrelated,members[3])

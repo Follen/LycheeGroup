@@ -44,7 +44,7 @@ function Members:CreateMarks(parent,clickableNote)
  return frame
 end
 function Members:ClearMarks(frame)
- wipe(frame.flags);frame.noteKey=nil;frame.elementKey=nil;C.RekeyElement(frame,nil)
+ wipe(frame.flags);frame.noteKey=nil;frame.elementKey=nil;frame._lgHasMarks=nil;C.RekeyElement(frame,nil)
  for _,icon in pairs(frame.icons) do icon:Hide() end
  if frame.noteButton then frame.noteButton:Hide() end
  frame:Hide()
@@ -86,8 +86,9 @@ local function PaintMarks(frame)
   item.frame,item.width,item.height=icon,"memberMarkSize","memberMarkSize"
  end end
  for i=#frame.layoutItems,count+1,-1 do frame.layoutItems[i]=nil end
- local width=frame.markLayout:Layout()
+ local width=count>0 and frame.markLayout:Layout() or 0
  frame:SetWidth(math.max(1,width));frame:SetShown(count>0)
+ frame._lgHasMarks=count>0 or nil
  if frame.elementSlotsChanged then UI:Element(frame,"member.marks","members",frame,"member.marks",frame.elementKey);frame.elementSlotsChanged=nil end
  return width
 end
@@ -96,13 +97,34 @@ function Members:BindMarks(frame,member)
  local width=PaintMarks(frame);C.ApplyElement(frame);return width
 end
 function Members:BindGroupMarks(frame,record)
+ local bnet,friend,guild=false,false,false
+ if A:GetSetting("relations") then
+  bnet=(record.bnetFriends or 0)>0
+  friend=(record.charFriends or 0)>0
+  guild=(record.guildMates or 0)>0
+ end
+ local noteType
+ if A:GetSetting("noteMarks")~=false then
+  local note=UI:GetNote(record.leaderKey)
+  if note then noteType=note.type end
+ end
+ local hasAny=bnet or friend or guild or noteType~=nil
+ if not hasAny and not frame._lgHasMarks and not frame:IsShown() then
+  local custom=UI.context and UI.context.options and UI.context.options.elements
+  if not custom or not custom["member.marks"] then
+   frame.elementKey=record.id
+   return 0
+  end
+ end
  self:ClearMarks(frame)
  if A:GetSetting("relations") then
-  frame.flags.bnet=(record.bnetFriends or 0)>0
-  frame.flags.friend=(record.charFriends or 0)>0
-  frame.flags.guild=(record.guildMates or 0)>0
+  frame.flags.bnet,frame.flags.friend,frame.flags.guild=bnet,friend,guild
  end
- CollectNote(frame,record.leaderKey);frame.elementKey=record.id;C.RekeyElement(frame,record.id)
+ if noteType then
+  frame.flags[noteType]=true
+  if frame.clickableNote then frame.noteKey=record.leaderKey end
+ end
+ frame.elementKey=record.id;C.RekeyElement(frame,record.id)
  local width=PaintMarks(frame);C.ApplyElement(frame);return width
 end
 function Members:Relations(member)

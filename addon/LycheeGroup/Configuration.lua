@@ -277,16 +277,21 @@ function C:ImportDefinitions(keys)
 end
 function C:RegisterDefinitions(definitions)
  if type(definitions)~="table" then return false,"definitions must be a table" end
- local pending,keys={},{}
+ local pending,keys,normalized={},{},{}
  for key,def in pairs(definitions) do
   if type(key)~="string" or not key:match("^settings%.") and not key:match("^layout%.") or type(def)~="table" then return false,"preference definitions require settings/layout keys and tables" end
   if self.definitions[key] then return false,"configuration key is already registered: "..key end
-  local storage=def.storage or "account"
-  if storage~="account" and storage~="character" then return false,"definition storage must be account or character" end
-  local ok,default=pcall(Copy,def.default);if not ok then return false,key..": "..default end
-  if default~=nil then local valid,reason=Validate(def,default);if not valid then return false,key..": "..reason end end
-  local entry={};for name,value in pairs(def) do entry[name]=value end
-  entry.default,entry.storage=default,storage;pending[key]=entry;keys[#keys+1]=key
+  local entry=normalized[def]
+  if not entry then
+   local storage=def.storage or "account"
+   if storage~="account" and storage~="character" then return false,"definition storage must be account or character" end
+   local ok,default=pcall(Copy,def.default);if not ok then return false,key..": "..default end
+   if default~=nil then local valid,reason=Validate(def,default);if not valid then return false,key..": "..reason end end
+   entry={};for name,value in pairs(def) do entry[name]=value end
+   entry.default,entry.storage=default,storage
+   normalized[def]=entry
+  end
+  pending[key]=entry;keys[#keys+1]=key
  end
  local previous=self.stores and self:Snapshot()
  for key,def in pairs(pending) do
@@ -360,7 +365,9 @@ end
 function C:Get(key)
  self:EnsureReady()
  if not ValueDefinition(self,key) then return nil,"unknown configuration key: "..tostring(key) end
- local value=self:Resolve(key);return Copy(value)
+ local value=self:Resolve(key)
+ if type(value)~="table" then return value end
+ return Copy(value)
 end
 function C:GetSource(key)
  self:EnsureReady()

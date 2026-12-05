@@ -116,3 +116,44 @@ do
  T.eq(p.tStatus:GetText(),f.U.L.empty);T.eq(p.tBox.box:GetText(),"")
  f.U:Hide(true)
 end
+
+do
+ local f=fixture("enUS",nil,{reduceMotion=true})
+ local a,c=f.A,f.A.Configuration
+ T.eq(c.definitions["settings.find.categories.seasonDungeon.minRating"],c.definitions["settings.find.categories.2.minRating"],"find preferences share immutable field definitions across categories")
+ T.eq(a:PlayerKey("  Alice  "),"Alice-Home")
+ T.eq(a:PlayerKey("  Alice  "),"Alice-Home","repeated PlayerKey calls reuse the bounded cache")
+ T.eq(a:PlayerKey("Alice-Other"),"Alice-Other")
+ T.eq(a:PlayerKey("Alice","Other Realm"),"Alice-OtherRealm")
+ T.eq(a.Notes:GetCounts(),0)
+ T.eq(a.Notes:Find("Alice-Home"),nil,"empty notes lookup returns nil")
+ local ok=a.Notes:Add("Alice","Home","Good")
+ T.ok(ok)
+ T.eq(a.Notes:Find("Alice-Home").reason,"Good","notes lookup resumes once records exist")
+ f.U:Hide(true)
+end
+
+do
+ local base=dofile("tests/stubs.lua");base.Install({locale="enUS",realm="Home"})
+ local stub=dofile("tests/ui_stubs.lua");stub.Install()
+ _G.LycheeUI=nil
+ local libraryPrivate={}
+ for _,file in ipairs({"Core.lua","Theme.lua","Motion.lua","Styles.lua","Components.lua","Layouts.lua","Responsive.lua","Elements.lua","Native.lua","Menu.lua"}) do assert(loadfile("addon/LycheeGroup/Libs/LycheeUI/"..file))("LycheeGroup",libraryPrivate) end
+ _G.LycheeGroup=nil;_G.LycheeGroupDB=nil;_G.LycheeGroupPrefsDB=nil
+ for _,file in ipairs({"Locale.lua","Theme/Defaults.lua","Theme/Elements.lua","Theme/FindElements.lua","Core.lua","Configuration.lua","Appearance.lua","FindPreferences.lua","Theme/Import.lua","Specializations.lua","Fonts.lua","BrandMotion.lua","ActivityLabels.lua","Floating.lua","API.lua"}) do dofile("addon/LycheeGroup/"..file) end
+ local a=LycheeGroup
+ local origNorm,origName=_G.GetNormalizedRealmName,_G.GetRealmName
+ _G.GetNormalizedRealmName=function() return nil end
+ _G.GetRealmName=function() return nil end
+ T.eq(a:PlayerKey("Alice"),nil,"missing local realm does not poison PlayerKey cache")
+ _G.GetNormalizedRealmName=origNorm;_G.GetRealmName=origName
+ T.eq(a:PlayerKey("Alice"),"Alice-Home","PlayerKey recovers once local realm becomes available")
+ a:LoadDB()
+ T.eq(a.RuntimeTheme.scopes.main,nil,"default startup defers main theme scope compilation until accessed")
+ T.ok(a.RuntimeTheme.scopes.floating~=nil,"startup compiles the floating scope")
+ a.Floating:Build()
+ T.eq(a.Floating.panelBuilt,nil,"floating startup defers panel widget construction until hover")
+ T.eq(a.Floating.panel:IsShown(),false)
+ T.ok(a.Appearance:GetResolvedTheme("main").width>0,"first main scope read compiles the main theme on demand")
+ T.ok(a.RuntimeTheme.scopes.main~=nil)
+end

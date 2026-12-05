@@ -39,9 +39,40 @@ local pendingBulk,committing
 local updateVersion=0
 local BULK_INTERVAL=.2
 local nextBulkAt=0
--- Keep recently visited rows across filter/sort/scroll changes. The old 16-entry
--- cache discarded the same party snapshots repeatedly during ordinary reordering.
-local DETAIL_CAPACITY=64
+-- Keep recently visited rows across filter/sort/scroll changes. A 256-entry
+-- cache covers active search result sets without sequential-scan thrashing.
+local DETAIL_CAPACITY=256
+local MAX_COUNTS_POOL=256
+local countsPool={}
+local function PopCounts()
+ local n=#countsPool
+ if n>0 then local t=countsPool[n];countsPool[n]=nil;return t end
+ return {TANK=0,HEALER=0,DAMAGER=0}
+end
+local function Push(pool,t,limit)
+ if not t then return end
+ wipe(t)
+ if #pool<limit then pool[#pool+1]=t end
+end
+local function ReleaseDetails(record)
+ local details=record and record.details
+ if not details then return end
+ if details.relationships then
+  local relations=details.relationships
+  if relations.bnet then wipe(relations.bnet) end
+  if relations.character then wipe(relations.character) end
+  if relations.guild then wipe(relations.guild) end
+  details.relationships=nil
+ end
+ if details.encounters then wipe(details.encounters);details.encounters=nil end
+ record.details,record.detailsDirty,record.relationshipsDirty,record.encountersDirty=nil,nil,nil,nil
+end
+local function ReleaseRecordResources(id,record)
+ if not record then return end
+ local app=G.Applications and G.Applications.GetApplication and G.Applications:GetApplication(id)
+ if app and app.result==record then return end
+ if record.memberCounts then Push(countsPool,record.memberCounts,MAX_COUNTS_POOL);record.memberCounts=nil end
+end
 local count,scan=0,0
 local dirty=true
 local Public=G.Public
@@ -53,25 +84,27 @@ local function RememberBlockedLeader(record)
   return true
  end
 end
-local function Normalize(id,record,invalidateDetails,expectedScan,metadataDirty)
+local function Normalize(id,record,invalidateDetails,expectedScan,metadataDirty,cachedOwnKey)
  -- Repeated consumers can share a same-frame read. A new native event makes
  -- its metadata dirty even when GetTime has not advanced to another frame.
  local now=GetTime()
  if record and not metadataDirty and not invalidateDetails and record.sampledAt==now then return record end
  local info=Public(C_LFGList.GetSearchResultInfo(id))
  if type(info)~="table" then return nil end
+ local hadRecord=record~=nil
  local previousActivity=record and record.activityID
  local previousMembers=record and record.numMembers
  local previousLeader=record and record.leaderKey
+ local previousLeaderName=record and record.leaderName
+ local previousPartyGUID=record and record.partyGUID
  local previousFaction=record and record.leaderFactionGroup
  local previousRating,previousRatingActivity=record and record.leaderRating,record and record.pvpRatingActivity
  local previousBnet,previousChar,previousGuild=record and record.bnetFriends,record and record.charFriends,record and record.guildMates
+ local previousRawGuild=record and record.rawGuildMates
  local activityIDs=Public(info.activityIDs)
  local activityID=type(activityIDs)=="table" and Public(activityIDs[1]) or nil
  local activity=G.Catalog:GetActivity(activityID)
  if expectedScan and scan~=expectedScan then return nil end
- -- The native result table belongs to this call. Reuse it for a first capture,
- -- but keep later captures on the already published record's identity.
  local nativeRatings=info.leaderPvpRatingInfo
  local nativeBnet,nativeChar,nativeGuild=info.numBNetFriends,info.numCharFriends,info.numGuildMates
  if not record then
@@ -92,14 +125,20 @@ local function Normalize(id,record,invalidateDetails,expectedScan,metadataDirty)
  if record.categoryID==9 and record.maxNumPlayers==0 then record.maxNumPlayers=CONQUEST_SIZES[5] end
  record.name,record.comment=Public(info.name),Public(info.comment)
  record.partyGUID=Public(info.partyGUID)
- record.leaderName=Public(info.leaderName)
+ local leaderName=Public(info.leaderName)
+ record.leaderName=leaderName
  -- The native search leader includes a realm only for cross-realm players.
  -- Member-info names have a different contract and still use RemotePlayerKey.
- record.leaderKey=A:PlayerKey(record.leaderName)
+ if not hadRecord or leaderName~=previousLeaderName or (leaderName~=nil and not record.leaderKey) then
+  record.leaderKey=A:PlayerKey(leaderName)
+ end
  RememberBlockedLeader(record)
  record.leaderFactionGroup=Public(info.leaderFactionGroup)
  record.numMembers=Public(info.numMembers)
- record.age=Public(info.age)
+ local age=Public(info.age)
+ record.age=age
+ record.ageBase=age
+ record.ageCapturedAt=age~=nil and now or nil
  record.requiredItemLevel=Public(info.requiredItemLevel)
  record.requiredDungeonScore=Public(info.requiredDungeonScore)
  record.leaderOverallDungeonScore=Public(info.leaderOverallDungeonScore)
@@ -126,23 +165,36 @@ local function Normalize(id,record,invalidateDetails,expectedScan,metadataDirty)
  if record.ratingKind=="pvp" then record.leaderRating,record.requiredRating=record.leaderPvpRating,record.requiredPvpRating
  else record.leaderRating,record.requiredRating=record.leaderOverallDungeonScore,record.requiredDungeonScore end
  record.isDelisted=Public(info.isDelisted)==true
- record.bnetFriends,record.charFriends,record.guildMates=Public(nativeBnet) or 0,Public(nativeChar) or 0,Public(nativeGuild) or 0
+ local rawGuild=Public(nativeGuild) or 0
+ record.bnetFriends,record.charFriends=Public(nativeBnet) or 0,Public(nativeChar) or 0
  -- Native guild summaries can include the observer. Correct the shared count
  -- before list marks and filters consume it, without reading the member roster.
- if record.guildMates>0 then
-  local _,_,guild=C_LFGList.GetSearchResultFriends(id)
-  guild=Public(guild)
-  local ownKey=A:UnitIdentity("player")
-  if ownKey and type(guild)=="table" then
-   for _,name in ipairs(guild) do
-    if A:PlayerKey(name)==ownKey then record.guildMates=record.guildMates-1;break end
+ if rawGuild>0 then
+  local canReuseGuild=hadRecord and not invalidateDetails and previousRawGuild==rawGuild
+   and previousPartyGUID==record.partyGUID and previousMembers==record.numMembers and previousLeader==record.leaderKey
+  if not canReuseGuild then
+   local adjusted=rawGuild
+   local _,_,guild=C_LFGList.GetSearchResultFriends(id)
+   guild=Public(guild)
+   local ownKey=cachedOwnKey~=nil and (cachedOwnKey or nil) or A:UnitIdentity("player")
+   if ownKey and type(guild)=="table" then
+    for _,name in ipairs(guild) do
+     if A:PlayerKey(name)==ownKey then adjusted=adjusted-1;break end
+    end
    end
+   record.guildMates=adjusted
   end
+ else
+  record.guildMates=0
  end
+ record.rawGuildMates=rawGuild
  -- Bulk list events retain unchanged snapshots. A specific result event also
  -- covers member/spec/progress changes that do not change the member count.
  if invalidateDetails or previousActivity~=record.activityID or previousMembers~=record.numMembers or previousLeader~=record.leaderKey or previousFaction~=record.leaderFactionGroup or previousRating~=record.leaderRating or previousRatingActivity~=record.pvpRatingActivity or previousBnet~=record.bnetFriends or previousChar~=record.charFriends or previousGuild~=record.guildMates then
-  record.detailsDirty=record.details and true or nil;record.memberCounts=nil
+  record.detailsDirty=record.details and true or nil
+  record.relationshipsDirty=record.details and true or nil
+  record.encountersDirty=record.details and true or nil
+  if record.memberCounts then Push(countsPool,record.memberCounts,MAX_COUNTS_POOL);record.memberCounts=nil end
   record.progressKnown,record.progressCount=nil,nil
   record.checkedSpecID,record.hasMemberSpec=nil,nil
   record.checkedClass,record.hasMemberClass=nil,nil
@@ -159,7 +211,8 @@ function Results:GetMemberCounts(record)
  local native=Public(C_LFGList.GetSearchResultMemberCounts(record.id))
  if type(native)~="table" then return nil end
  -- 展示和筛选只消费三个职责人数，不保留原生嵌套职业统计。
- local counts={TANK=Public(native.TANK),HEALER=Public(native.HEALER),DAMAGER=Public(native.DAMAGER)}
+ local counts=PopCounts()
+ counts.TANK,counts.HEALER,counts.DAMAGER=Public(native.TANK),Public(native.HEALER),Public(native.DAMAGER)
  record.memberCounts=counts
  return counts
 end
@@ -293,7 +346,10 @@ local function TouchDetails(record)
  if records[record.id]~=record or detailQueue[#detailQueue]==record.id then return end
  for i=#detailQueue,1,-1 do if detailQueue[i]==record.id then table.remove(detailQueue,i);break end end
  detailQueue[#detailQueue+1]=record.id
- if #detailQueue>DETAIL_CAPACITY then local old=records[table.remove(detailQueue,1)];if old then old.details=nil;old.detailsDirty=nil end end
+ if #detailQueue>DETAIL_CAPACITY then
+  local old=records[table.remove(detailQueue,1)]
+  if old then ReleaseDetails(old) end
+ end
 end
 -- Sorting raid progress needs only this count, never every member's details.
 function Results:GetProgressCount(record)
@@ -307,78 +363,97 @@ function Results:GetProgressCount(record)
  record.progressKnown,record.progressCount=true,count
  return count
 end
-function Results:GetDetails(idOrRecord)
+function Results:GetDetails(idOrRecord,rowOnly)
  local record=type(idOrRecord)=="table" and idOrRecord or records[idOrRecord]
  if not record then return nil end
  local details=record.details
- if details and not record.detailsDirty then TouchDetails(record);return details end
- details=details or {members={}}
- -- Five-player rows show individual members. Their role-count API result also
- -- contains nested class counts, so read it only for an actual role filter.
- local memberCount=0
- local leaderClass,leaderFound,flaggedLeaderClass,flaggedLeaderFound
- details.counts=record.memberCounts or record.maxNumPlayers~=5 and self:GetMemberCounts(record) or nil
- for index=1,record.numMembers or 0 do
-  local info=Public(C_LFGList.GetSearchResultPlayerInfo(record.id,index))
-  if type(info)=="table" then
-   local name=Public(info.name)
-   local isLeader=Public(info.isLeader)==true
-   local key=G:RemotePlayerKey(name)
-   if not key and isLeader then key=record.leaderKey end
-   memberCount=memberCount+1
-   local previous=details.members[memberCount]
-   if key and previous and previous.nameKey==key and previous~=info then
-    wipe(previous)
-    for field,value in pairs(info) do previous[field]=value end
-    info=previous
+ if details and not record.detailsDirty then
+  if rowOnly or (not record.relationshipsDirty and not record.encountersDirty) then
+   TouchDetails(record);return details
+  end
+ else
+  details=details or {members={}}
+  -- Five-player rows show individual members. Their role-count API result also
+  -- contains nested class counts, so read it only for an actual role filter.
+  local memberCount=0
+  local leaderClass,leaderFound,flaggedLeaderClass,flaggedLeaderFound
+  details.counts=record.memberCounts or record.maxNumPlayers~=5 and self:GetMemberCounts(record) or nil
+  for index=1,record.numMembers or 0 do
+   local info=Public(C_LFGList.GetSearchResultPlayerInfo(record.id,index))
+   if type(info)=="table" then
+    local name=Public(info.name)
+    local isLeader=Public(info.isLeader)==true
+    memberCount=memberCount+1
+    local previous=details.members[memberCount]
+    local key
+    if previous and previous.name==name and previous.nameKey~=nil and type(name)=="string" and name:find("-",1,true) then
+     key=previous.nameKey
+    else
+     key=G:RemotePlayerKey(name)
+     if not key and isLeader then key=record.leaderKey end
+    end
+    if key and previous and previous.nameKey==key and previous~=info then
+     wipe(previous)
+     for field,value in pairs(info) do previous[field]=value end
+     info=previous
+    end
+    info.name=name;info.nameKey=key
+    info.class=Public(info.classFilename);info.localizedClass=Public(info.className)
+    if not leaderFound and (isLeader or record.leaderKey and key==record.leaderKey) then leaderClass,leaderFound=info.class,true end
+    if not flaggedLeaderFound and isLeader then flaggedLeaderClass,flaggedLeaderFound=info.class,true end
+    info.specName=Public(info.specName);info.assignedRole=Public(info.assignedRole)
+    info.isLeader=isLeader
+    -- Search data identifies the leader's faction, not every remote member's.
+    info.factionGroup=info.isLeader and record.leaderFactionGroup or nil
+    info.ratingKind=record.ratingKind
+    if record.ratingKind=="pvp" then
+     info.rating=info.isLeader and record.leaderPvpRating or nil
+     info.pvpRatingInfo=info.isLeader and record.pvpRatings and record.pvpRatings[1] or nil
+    else info.rating=Public(info.dungeonScore);info.pvpRatingInfo=nil end
+    -- Search relationships belong to the group-level native name lists. They
+    -- are never attributed to roster rows, including the leader.
+    info.nativeCharFriend,info.nativeGuildMate=nil,nil
+    info.isBNetFriend,info.isCharFriend,info.isGuildMate,info.isFriend=nil,nil,nil,nil
+    details.members[memberCount]=info
    end
-   info.name=name;info.nameKey=key
-   info.class=Public(info.classFilename);info.localizedClass=Public(info.className)
-   if not leaderFound and (isLeader or record.leaderKey and key==record.leaderKey) then leaderClass,leaderFound=info.class,true end
-   if not flaggedLeaderFound and isLeader then flaggedLeaderClass,flaggedLeaderFound=info.class,true end
-   info.specName=Public(info.specName);info.assignedRole=Public(info.assignedRole)
-   info.isLeader=isLeader
-   -- Search data identifies the leader's faction, not every remote member's.
-   info.factionGroup=info.isLeader and record.leaderFactionGroup or nil
-   info.ratingKind=record.ratingKind
-   if record.ratingKind=="pvp" then
-    info.rating=info.isLeader and record.leaderPvpRating or nil
-    info.pvpRatingInfo=info.isLeader and record.pvpRatings and record.pvpRatings[1] or nil
-   else info.rating=Public(info.dungeonScore);info.pvpRatingInfo=nil end
-   -- Search relationships belong to the group-level native name lists. They
-   -- are never attributed to roster rows, including the leader.
-   info.nativeCharFriend,info.nativeGuildMate=nil,nil
-   info.isBNetFriend,info.isCharFriend,info.isGuildMate,info.isFriend=nil,nil,nil,nil
-   details.members[memberCount]=info
+  end
+  for index=#details.members,memberCount+1,-1 do details.members[index]=nil end
+  record.details=details;record.detailsDirty=nil
+  record.relationshipsDirty=true;record.encountersDirty=true
+  record.leaderClassKnown,record.leaderClass=true,leaderClass
+  record.flaggedLeaderClassKnown,record.flaggedLeaderClass=true,flaggedLeaderClass
+ end
+ if not rowOnly then
+  if record.relationshipsDirty then
+   if record.bnetFriends+record.charFriends+record.guildMates>0 then
+    local bnet,character,guild=C_LFGList.GetSearchResultFriends(record.id)
+    local relations=details.relationships or {}
+    relations.bnet=RelationNames(bnet,nil,relations.bnet)
+    relations.character=RelationNames(character,nil,relations.character)
+    relations.guild=RelationNames(guild,A:UnitIdentity("player"),relations.guild)
+    details.relationships=relations
+   elseif details.relationships then
+    local relations=details.relationships
+    wipe(relations.bnet);wipe(relations.character);wipe(relations.guild)
+    details.relationships=nil
+   end
+   record.relationshipsDirty=nil
+  end
+  if record.encountersDirty then
+   if record.categoryID==3 then
+    local encounters=Public(C_LFGList.GetSearchResultEncounterInfo(record.id))
+    if type(encounters)=="table" then
+     details.encounters=details.encounters or {};wipe(details.encounters)
+     for _,value in ipairs(encounters) do
+      local name=Public(value)
+      if type(name)=="string" then details.encounters[#details.encounters+1]=name end
+     end
+    else details.encounters=nil end
+    record.progressKnown,record.progressCount=true,details.encounters and #details.encounters
+   else details.encounters=nil end
+   record.encountersDirty=nil
   end
  end
- for index=#details.members,memberCount+1,-1 do details.members[index]=nil end
- if record.bnetFriends+record.charFriends+record.guildMates>0 then
-  local bnet,character,guild=C_LFGList.GetSearchResultFriends(record.id)
-  local relations=details.relationships or {}
-  relations.bnet=RelationNames(bnet,nil,relations.bnet)
-  relations.character=RelationNames(character,nil,relations.character)
-  relations.guild=RelationNames(guild,A:UnitIdentity("player"),relations.guild)
-  details.relationships=relations
- elseif details.relationships then
-  local relations=details.relationships
-  wipe(relations.bnet);wipe(relations.character);wipe(relations.guild)
-  details.relationships=nil
- end
- if record.categoryID==3 then
-  local encounters=Public(C_LFGList.GetSearchResultEncounterInfo(record.id))
-  if type(encounters)=="table" then
-   details.encounters=details.encounters or {};wipe(details.encounters)
-   for _,value in ipairs(encounters) do
-    local name=Public(value)
-    if type(name)=="string" then details.encounters[#details.encounters+1]=name end
-   end
-  else details.encounters=nil end
-  record.progressKnown,record.progressCount=true,details.encounters and #details.encounters
- else details.encounters=nil end
- record.details=details;record.detailsDirty=nil
- record.leaderClassKnown,record.leaderClass=true,leaderClass
- record.flaggedLeaderClassKnown,record.flaggedLeaderClass=true,flaggedLeaderClass
  -- 队列仅存 ID，旧结果不会被缓存队列继续强引用。
  TouchDetails(record)
  return details
@@ -400,7 +475,7 @@ local function Pass(record,filters,leaderText,playerSpecID,playerClass,roleClass
  if filters.hideZeroScore and (record.leaderOverallDungeonScore or 0)<1 then return false end
  if filters.personKey then
   local match=record.leaderKey==filters.personKey
-  if not match then for _,member in ipairs(Results:GetDetails(record).members) do if member.nameKey==filters.personKey then match=true;break end end end
+  if not match then for _,member in ipairs(Results:GetDetails(record,true).members) do if member.nameKey==filters.personKey then match=true;break end end end
   if not match then return false end
  end
  if filters.neededRole then
@@ -506,9 +581,9 @@ function Results:CancelUpdates(keepApplications)
 end
 local function FlushUpdates()
  local version,currentScan=updateVersion,scan
- -- A complete snapshot consumes the dirty IDs as part of the same native
- -- read, including detail invalidations; do not read those records twice.
- if pendingBulk and GetTime()>=nextBulkAt then Results:CommitResults(Results.gen,pendingIDs);return end
+ -- A bulk update reconciles list membership and consumes queued dirty IDs in
+ -- one pass without rereading unchanged existing records.
+ if pendingBulk and GetTime()>=nextBulkAt then Results:CommitResults(Results.gen,pendingIDs,nil,true);return end
  -- Bulk events share the last commit's fixed window. Specific IDs are still
  -- read on this frame, without consuming or extending the pending snapshot.
  wipe(changedIDs)
@@ -545,47 +620,80 @@ function Results:QueueUpdate(id)
 end
 function Results:BeginSearch(gen)
  self:CancelUpdates(true)
- self.gen=gen;scan=scan+1;wipe(records);wipe(detailQueue);wipe(ids);count=0;self:InvalidateView();G:Notify("results")
+ self.gen=gen;scan=scan+1
+ for id,record in pairs(records) do
+  records[id]=nil
+  ReleaseRecordResources(id,record)
+ end
+ if not (G.HasViews and G:HasViews("search")) then wipe(countsPool) end
+ wipe(detailQueue);wipe(ids);count=0;self:InvalidateView();G:Notify("results")
 end
 function Results:GetChangedResults()
  local _,list=C_LFGList.GetFilteredSearchResults()
  if #list~=count then return list end
  for _,id in ipairs(list) do if not records[id] then return list end end
 end
-function Results:CommitResults(gen,updatedIDs,list)
+function Results:CommitResults(gen,updatedIDs,list,incremental)
  if gen~=self.gen then return end
- nextBulkAt=GetTime()+BULK_INTERVAL
+ local now=GetTime()
+ nextBulkAt=now+BULK_INTERVAL
  scan=scan+1
  local currentScan,version=scan,updateVersion
  local applicationsChanged=false
+ local listChanged=not incremental
  local metadataDirty=pendingBulk~=nil
  committing=currentScan
  if not list then local _;_,list=C_LFGList.GetFilteredSearchResults() end
  if scan~=currentScan then return end
- for _,id in ipairs(list or {}) do
-  local old=records[id]
-  local record=Normalize(id,old,updatedIDs and updatedIDs[id] or pendingIDs[id],currentScan,metadataDirty)
-  if scan~=currentScan then return end
-  if record and not record.isDelisted then
-   record.scan=currentScan;records[id]=record
-   if not old then count=count+1 end
+ local ownKey=A:UnitIdentity("player") or false
+ if list then
+  for i=1,#list do
+   local id=list[i]
+   local old=records[id]
+   local isDirty=updatedIDs and updatedIDs[id] or pendingIDs[id]
+   if incremental and old and not isDirty then
+    old.scan=currentScan
+    if old.ageBase~=nil and old.ageCapturedAt~=nil then
+     local nextAge=old.ageBase+math.max(0,math.floor(now-old.ageCapturedAt))
+     if nextAge~=old.age then
+      old.age=nextAge
+      listChanged=true
+     end
+    end
+   else
+    local record=Normalize(id,old,isDirty,currentScan,metadataDirty,ownKey)
+    if scan~=currentScan then return end
+    if record and not record.isDelisted then
+     record.scan=currentScan;records[id]=record
+     if not old then count=count+1 end
+     listChanged=true
+    elseif old then
+     listChanged=true
+    end
+    if record and G.Applications:AdoptResult(id,record) then applicationsChanged=true end
+   end
   end
-  if record and G.Applications:AdoptResult(id,record) then applicationsChanged=true end
  end
- for id,record in pairs(records) do if record.scan~=currentScan or record.isDelisted then records[id]=nil;count=count-1 end end
+ for id,record in pairs(records) do
+  if record.scan~=currentScan or record.isDelisted then
+   records[id]=nil;count=count-1
+   ReleaseRecordResources(id,record)
+   listChanged=true
+  end
+ end
  for i=#detailQueue,1,-1 do if not records[detailQueue[i]] then table.remove(detailQueue,i) end end
  -- A bulk search snapshot does not contain applications from other categories.
  for id,queued in pairs(pendingIDs) do
   if queued<=version and not records[id] and G.Applications:IsActive(id) then
-   local record=Normalize(id,G.Applications:GetApplication(id).result,true,currentScan)
+   local record=Normalize(id,G.Applications:GetApplication(id).result,true,currentScan,nil,ownKey)
    if scan~=currentScan then return end
    if record and G.Applications:AdoptResult(id,record) then applicationsChanged=true end
   end
  end
- -- A full snapshot consumes prior queued events, never events received during it.
+ -- A snapshot consumes prior queued events, never events received during it.
  committing=nil
  FinishUpdates(version,true)
- self:InvalidateView();G:Notify("results")
+ if listChanged then self:InvalidateView();G:Notify("results") end
  if applicationsChanged then G:Notify("applications") end
 end
 function Results:FailSearch(gen) if gen==self.gen then self:BeginSearch(gen) end end
@@ -601,7 +709,9 @@ function Results:OnResultUpdated(id,deferApplications,deferResults)
  if scan~=currentScan then return end
  local applicationChanged=record and G.Applications:AdoptResult(id,record)
  if inResults and (not record or record.isDelisted) then
+  local removed=records[id]
   records[id]=nil;count=count-1
+  ReleaseRecordResources(id,removed)
   for i=#detailQueue,1,-1 do if detailQueue[i]==id then table.remove(detailQueue,i);break end end
  end
  if inResults and not deferResults then self:InvalidateView();G:Notify("result",id) end
@@ -632,6 +742,7 @@ function Results:GetResults()
   local leaderText=type(filters.leaderText)=="string" and filters.leaderText:lower():match("^%s*(.-)%s*$") or nil
   if leaderText=="" then leaderText=nil end
   local notes=A:GetSetting("notesEnabled") and A.Notes
+  if notes and notes.GetCounts and notes:GetCounts()==0 then notes=nil end
   for id,record in pairs(records) do if not record.isDelisted and Pass(record,filters,leaderText,playerSpecID,playerClass,roleClass,playerRole,needBloodlust) then
    local note=notes and record.leaderKey and notes:Find(record.leaderKey)
    record.sortCaution=note and note.type=="caution" or false

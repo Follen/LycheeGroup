@@ -67,9 +67,20 @@ function UI:CategoryIcon(kind)
  return categoryTextures[kind] or self:MediaPath(kind..".tga")
 end
 local roleFiles={TANK="role-tank",HEALER="role-healer",DAMAGER="role-dps"}
+local roleTextures,roleMediaStamp={}
+local function RoleTexture(role)
+ if roleMediaStamp~=T.productMedia then
+  roleMediaStamp=T.productMedia
+  for k,file in pairs(roleFiles) do roleTextures[k]=UI:MediaPath(file..".tga") end
+ end
+ return roleTextures[role]
+end
 function UI:SetRoleIcon(icon,role)
- local file=roleFiles[role]
- icon:SetTexture(file and UI:MediaPath(file..".tga") or nil);icon:SetTexCoord(0,1,0,1)
+ local tex=RoleTexture(role)
+ if icon._lgRoleTex~=tex or icon._lgMemberTex~=nil then
+  icon._lgRoleTex,icon._lgMemberTex=tex,nil
+  icon:SetTexture(tex);icon:SetTexCoord(0,1,0,1)
+ end
 end
 function UI:SetGameTexture(icon,...)
  return context:SetGameTexture(icon,...)
@@ -111,39 +122,89 @@ function UI:SpecName(member)
  if member.specID and member.specID>0 then local name=Specializations:Get(member.specID);return name end
 end
 -- Search-result member decoration is product composition of ordinary images.
-local function ApplyMemberDecoration(icon)
+local memberShapeMedia={}
+local function MemberShapeAssets(shape)
+ local entry=memberShapeMedia[shape]
+ if entry then return entry end
+ if shape=="square" then
+  local mask=T.media.."icon-mask.tga"
+  entry={mask=mask,border=mask}
+ else
+  local prefix="Interface\\AddOns\\LycheeGroup_UI\\Media\\member-"..shape
+  entry={mask=prefix.."-mask.tga",border=prefix.."-border.tga"}
+ end
+ memberShapeMedia[shape]=entry
+ return entry
+end
+local leaderMarkPath,leaderMarkStamp
+local function LeaderMarkTexture()
+ if leaderMarkStamp~=T.productMedia then
+  leaderMarkStamp=T.productMedia
+  leaderMarkPath=UI:MediaPath("leader.tga")
+ end
+ return leaderMarkPath
+end
+function UI:EnsureMemberDecorations(icon)
+ if not icon.memberBorder then
+  local border=C.Icon(icon:GetParent(),1)
+  border:Hide()
+  icon.memberBorder=border
+ end
+ if not icon.memberLeaderMark then
+  local mark=C.Icon(icon:GetParent(),1)
+  mark:SetDrawLayer("OVERLAY",1)
+  mark:SetTexture(LeaderMarkTexture())
+  mark:Hide()
+  icon.memberLeaderMark=mark
+ end
+end
+local function ApplyMemberDecoration(icon,shape,wantBorder,wantCrown)
  local addon=_G.LycheeGroup
- local shape=addon:GetSetting("memberIconShape")
- local media="Interface\\AddOns\\LycheeGroup_UI\\Media\\member-"..shape
+ if shape==nil then shape=addon:GetSetting("memberIconShape") end
+ if wantBorder==nil then wantBorder=addon:GetSetting("memberClassBorder") end
+ if wantCrown==nil then wantCrown=addon:GetSetting("memberLeaderMark") end
+ local assets=MemberShapeAssets(shape)
  local colors=CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS
  local color=icon.memberClass and colors and colors[icon.memberClass]
  local visible=icon.memberDecorationVisible
- local bordered=visible and addon:GetSetting("memberClassBorder") and color~=nil
- local leader=visible and icon.memberIsLeader and addon:GetSetting("memberLeaderMark")
- context:RoundIcon(icon,shape=="square" and T.media.."icon-mask.tga" or media.."-mask.tga")
+ local bordered=visible and wantBorder and color~=nil
+ local leader=visible and icon.memberIsLeader and wantCrown
+ context:RoundIcon(icon,assets.mask)
  local border=icon.memberBorder
  if bordered and not border then border=C.Icon(icon:GetParent(),1);icon.memberBorder=border end
  if border then
-  border:SetTexture(shape=="square" and T.media.."icon-mask.tga" or media.."-border.tga")
   local inset=shape=="square" and T.memberSquareBorderWidth or 0
-  border:SetDrawLayer(shape=="square" and "ARTWORK" or "OVERLAY",shape=="square" and -1 or 0)
-  border:ClearAllPoints()
-  if inset==0 then border:SetAllPoints(icon) else border:SetPoint("TOPLEFT",icon,"TOPLEFT",-inset,inset);border:SetPoint("BOTTOMRIGHT",icon,"BOTTOMRIGHT",inset,-inset) end
-  if bordered then border:SetVertexColor(color.r,color.g,color.b,1) end
-  border:SetShown(bordered==true)
+  if border._memberShape~=shape or border._memberInset~=inset then
+   border._memberShape,border._memberInset=shape,inset
+   border:SetTexture(assets.border)
+   border:SetDrawLayer(shape=="square" and "ARTWORK" or "OVERLAY",shape=="square" and -1 or 0)
+   border:ClearAllPoints()
+   if inset==0 then border:SetAllPoints(icon) else border:SetPoint("TOPLEFT",icon,"TOPLEFT",-inset,inset);border:SetPoint("BOTTOMRIGHT",icon,"BOTTOMRIGHT",inset,-inset) end
+  end
+  if bordered and (border._r~=color.r or border._g~=color.g or border._b~=color.b) then
+   border._r,border._g,border._b=color.r,color.g,color.b
+   border:SetVertexColor(color.r,color.g,color.b,1)
+  end
+  local showBorder=bordered==true
+  if border:IsShown()~=showBorder then border:SetShown(showBorder) end
  end
  local mark=icon.memberLeaderMark
  if leader and not mark then
-  mark=C.Icon(icon:GetParent(),1);mark:SetDrawLayer("OVERLAY",1);UI:SetMediaTexture(mark,"leader.tga");icon.memberLeaderMark=mark
+  mark=C.Icon(icon:GetParent(),1);mark:SetDrawLayer("OVERLAY",1);mark:SetTexture(LeaderMarkTexture());icon.memberLeaderMark=mark
  end
  if mark then
   local scale=icon:GetParent():GetScale();local size=math.min(T.memberCrownSize,T.memberCrownScreenSize/scale)
-  mark:SetSize(size,size);mark:ClearAllPoints();mark:SetPoint("BOTTOM",icon,"TOP",0,T.memberCrownGap/scale);mark:SetShown(leader==true)
+  if mark._crownScale~=scale or mark._crownSize~=size then
+   mark._crownScale,mark._crownSize=scale,size
+   mark:SetSize(size,size);mark:ClearAllPoints();mark:SetPoint("BOTTOM",icon,"TOP",0,T.memberCrownGap/scale)
+  end
+  local showMark=leader==true
+  if mark:IsShown()~=showMark then mark:SetShown(showMark) end
  end
 end
-function UI:UpdateMemberIconStyle(icon,visible)
+function UI:UpdateMemberIconStyle(icon,visible,shape,wantBorder,wantCrown)
  icon.memberDecorationVisible=visible
- ApplyMemberDecoration(icon)
+ ApplyMemberDecoration(icon,shape,wantBorder,wantCrown)
 end
 
 function UI:SetMemberIcon(icon,member)
@@ -156,11 +217,23 @@ function UI:SetMemberIcon(icon,member)
  if not texture and member and member.specName and member.class then
   texture=select(3,Specializations:Find(member.class,member.specName))
  end
- if texture then self:SetGameTexture(icon,texture)
+ if texture then
+  if icon._lgMemberTex~=texture or icon._lgMemberClass~=nil then
+   icon._lgMemberTex,icon._lgMemberClass,icon._lgRoleTex=texture,nil,nil
+   self:SetGameTexture(icon,texture)
+  end
  else
-  local coords=member and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[member.class]
-  if coords then self:SetGameTexture(icon,"Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES",unpack(coords))
-  else self:SetRoleIcon(icon,member and member.assignedRole) end
+  local class=member and member.class
+  local coords=class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
+  if coords then
+   if icon._lgMemberTex~="CLASS" or icon._lgMemberClass~=class then
+    icon._lgMemberTex,icon._lgMemberClass,icon._lgRoleTex="CLASS",class,nil
+    self:SetGameTexture(icon,"Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES",unpack(coords))
+   end
+  else
+   icon._lgMemberClass=nil
+   self:SetRoleIcon(icon,member and member.assignedRole)
+  end
  end
 end
 
@@ -184,15 +257,35 @@ local delveAtlases={
  [3077]="delve-entrance-background-ulatek01",
  [3079]="delve-entrance-background-nemesis",
 }
+local categoryIconCache=setmetatable({},{__mode="k"})
+local categoryMediaStamp
 function UI:SetCategoryIcon(icon,categoryID)
  local group=self:GetGroup()
- local kind="plus"
- if group then
-  for _,category in ipairs(group.Catalog:GetCategories()) do
-   if category.id==categoryID then kind=category.icon;break end
+ local categories=group and group.Catalog:GetCategories()
+ if categoryMediaStamp~=T.productMedia then
+  categoryMediaStamp=T.productMedia
+  wipe(categoryIconCache)
+ end
+ local key=categoryID or "default"
+ local map=categories and categoryIconCache[categories]
+ local tex=map and map[key]
+ if not tex then
+  local kind="plus"
+  if categories then
+   for _,category in ipairs(categories) do
+    if category.id==categoryID then kind=category.icon;break end
+   end
+  end
+  tex=self:CategoryIcon(kind)
+  if categories then
+   if not map then map={};categoryIconCache[categories]=map end
+   map[key]=tex
   end
  end
- icon:SetTexture(self:CategoryIcon(kind));icon:SetTexCoord(0,1,0,1)
+ if icon._lgActTex~=tex or icon._lgActGame then
+  icon._lgActTex,icon._lgActGame=tex,false
+  icon:SetTexture(tex);icon:SetTexCoord(0,1,0,1)
+ end
 end
 local function SetDelveIcon(icon,atlas)
  local info=C_Texture.GetAtlasInfo(atlas)
@@ -203,7 +296,11 @@ local function SetDelveIcon(icon,atlas)
  local pixelU,pixelV=(right-left)/info.width,(bottom-top)/info.height
  right=left+352*pixelU
  top=top+(info.height-352)*.5*pixelV;bottom=top+352*pixelV
- UI:SetGameTexture(icon,info.file or info.filename,left,right,top,bottom)
+ local file=info.file or info.filename
+ if icon._lgActTex~=file or icon._lgActLeft~=left or not icon._lgActGame then
+  icon._lgActTex,icon._lgActLeft,icon._lgActGame=file,left,true
+  UI:SetGameTexture(icon,file,left,right,top,bottom)
+ end
 end
 local activityArt={}
 function UI:ActivityArt(activity)
@@ -220,7 +317,12 @@ function UI:SetActivityIcon(icon,activity)
  local atlas=activity and delveAtlases[activity.mapID]
  if atlas then SetDelveIcon(icon,atlas);return end
  local art=self:ActivityArt(activity)
- if art then self:SetGameTexture(icon,art) else self:SetCategoryIcon(icon,activity and activity.categoryID) end
+ if art then
+  if icon._lgActTex~=art or not icon._lgActGame then
+   icon._lgActTex,icon._lgActGame=art,true
+   self:SetGameTexture(icon,art)
+  end
+ else self:SetCategoryIcon(icon,activity and activity.categoryID) end
 end
 function UI:MemberCounts(members)
  local counts={TANK=0,HEALER=0,DAMAGER=0}

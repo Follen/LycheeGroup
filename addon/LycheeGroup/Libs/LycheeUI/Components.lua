@@ -1690,15 +1690,22 @@ return C
 end
 
 function Library.Context:RoundIcon(icon,texture)
- if texture~=nil then icon._lycheeMaskTexture=texture end
  if icon._lycheeMask then
-  if texture~=nil then icon._lycheeMask:SetTexture(texture,"CLAMPTOBLACKADDITIVE","CLAMPTOBLACKADDITIVE") end
+  if texture~=nil and icon._lycheeMaskTexture~=texture then
+   icon._lycheeMaskTexture=texture
+   icon._lycheeMask:SetTexture(texture,"CLAMPTOBLACKADDITIVE","CLAMPTOBLACKADDITIVE")
+  end
   return
  end
+ if texture~=nil then icon._lycheeMaskTexture=texture end
  local mask=icon:GetParent():CreateMaskTexture(nil,"ARTWORK")
  -- Same mask sampler contract as Blizzard's portrait/action-button masks.
- local function Apply(target) target:SetTexture(icon._lycheeMaskTexture or self.Theme.media.."icon-mask.tga","CLAMPTOBLACKADDITIVE","CLAMPTOBLACKADDITIVE") end
- Apply(mask);
+ local maskPath=icon._lycheeMaskTexture
+ if not maskPath then
+  maskPath=self._defaultIconMask
+  if not maskPath then maskPath=self.Theme.media.."icon-mask.tga";self._defaultIconMask=maskPath end
+ end
+ mask:SetTexture(maskPath,"CLAMPTOBLACKADDITIVE","CLAMPTOBLACKADDITIVE")
  mask:SetAllPoints(icon);icon:AddMaskTexture(mask);icon._lycheeMask=mask
 end
 local function ApplyGameCrop(context,icon,left,right,top,bottom)

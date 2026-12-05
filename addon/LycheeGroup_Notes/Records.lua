@@ -52,13 +52,26 @@ end
 -- 初始化迁移与合并共用时间边界；非数字、非有限或无法显示的时间记为未知。
 Records.TimestampOf = TimestampOf
 
+local identityCache,identityCacheCount={},0
+local MAX_IDENTITY_CACHE=512
+
 local function Identity(key)
 	if type(key) ~= "string" or issecretvalue and issecretvalue(key) then return nil end
+	local cached = identityCache[key]
+	if cached ~= nil then return cached end
+	local folded
 	if C_Intl and C_Intl.FoldCase then
-		local ok, folded = pcall(C_Intl.FoldCase, key)
-		if ok and type(folded) == "string" and folded ~= "" then return folded end
+		local ok, value = pcall(C_Intl.FoldCase, key)
+		if ok and type(value) == "string" and value ~= "" then folded = value end
 	end
-	return key:lower()
+	if not folded then folded = key:lower() end
+	if identityCacheCount >= MAX_IDENTITY_CACHE then
+		for k in pairs(identityCache) do identityCache[k] = nil end
+		identityCacheCount = 0
+	end
+	identityCacheCount = identityCacheCount + 1
+	identityCache[key] = folded
+	return folded
 end
 
 local function Precedes(key, other)
@@ -150,8 +163,15 @@ end
 
 -- Find(playerKey) -> record | nil, storedKey:精确键优先,别名经身份索引点查。
 function Records.Find(playerKey)
+	if totalCount == 0 then return nil, nil end
 	local key = StoredKey(playerKey)
 	return key and DB.records[key] or nil, key
+end
+
+local function SortRecordKeys(a, b)
+	local ta, tb = FiniteTimestampOf(DB.records[a]), FiniteTimestampOf(DB.records[b])
+	if ta ~= tb then return ta > tb end
+	return a < b
 end
 
 -- List(query) -> playerKey[]:时间倒序,同时间按键升序保持稳定。
@@ -170,11 +190,7 @@ function Records.List(query)
 			keys[#keys + 1] = key
 		end
 	end
-	table.sort(keys, function(a, b)
-		local ta, tb = FiniteTimestampOf(DB.records[a]), FiniteTimestampOf(DB.records[b])
-		if ta ~= tb then return ta > tb end
-		return a < b
-	end)
+	table.sort(keys, SortRecordKeys)
 	return keys
 end
 

@@ -177,15 +177,33 @@ function UI:DateText(ts)
 	return date("%y/%m/%d", ts)
 end
 
+local ageMinCache,ageHourCache,ageDayCache={},{},{}
+local ageLocale
+
 function UI:AgeText(seconds)
 	if type(seconds) ~= "number" then return "—" end
 	if seconds <= 0 then return "" end
 	local minutes = math.floor(seconds / 60)
 	if minutes < 1 then return L.ageNow end
-	if minutes < 60 then return L.ageMin:format(minutes) end
+	if ageLocale ~= L then ageLocale = L; wipe(ageMinCache); wipe(ageHourCache); wipe(ageDayCache) end
+	if minutes < 60 then
+		local text = ageMinCache[minutes]
+		if not text then text = L.ageMin:format(minutes); ageMinCache[minutes] = text end
+		return text
+	end
 	local hours = math.floor(minutes / 60)
-	if hours < 24 then return L.ageHour:format(hours) end
-	return L.ageDay:format(math.floor(hours / 24))
+	if hours < 24 then
+		local text = ageHourCache[hours]
+		if not text then text = L.ageHour:format(hours); ageHourCache[hours] = text end
+		return text
+	end
+	local days = math.floor(hours / 24)
+	if days <= 30 then
+		local text = ageDayCache[days]
+		if not text then text = L.ageDay:format(days); ageDayCache[days] = text end
+		return text
+	end
+	return L.ageDay:format(days)
 end
 
 -- Shared visual services; page-specific state stays here.

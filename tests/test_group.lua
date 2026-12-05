@@ -1748,76 +1748,76 @@ do
  G:InvalidateRoster()
 end
 
--- Visiting many rows retains a small detail cache while preserving every result.
+-- Visiting many rows retains a bounded detail cache while preserving every result.
 S.results={};S.resultIDs={}
-for id=101,165 do S.results[id]={activityIDs={502},name="Group "..id,numMembers=1};S.resultIDs[#S.resultIDs+1]=id end
+for id=101,357 do S.results[id]={activityIDs={502},name="Group "..id,numMembers=1};S.resultIDs[#S.resultIDs+1]=id end
 G.Results:BeginSearch(900);G.Results:CommitResults(900)
-S.players[165]={{name="Cached-Away",classFilename="PRIEST",className="牧师",assignedRole="HEALER",specName="神圣",isLeader=true}}
-S.counts[165]={TANK=0,HEALER=1,DAMAGER=0};S.encounters[165]={"Boss A"}
-S.results[165].activityIDs={501};G.Results:OnResultUpdated(165)
+S.players[357]={{name="Cached-Away",classFilename="PRIEST",className="牧师",assignedRole="HEALER",specName="神圣",isLeader=true}}
+S.counts[357]={TANK=0,HEALER=1,DAMAGER=0};S.encounters[357]={"Boss A"}
+S.results[357].activityIDs={501};G.Results:OnResultUpdated(357)
 do
- local record=G:GetResult(165);local players,encounters=S.playerReads,S.encounterReads or 0
+ local record=G:GetResult(357);local players,encounters=S.playerReads,S.encounterReads or 0
  T.eq(G.Results:GetProgressCount(record),1,"raid header sorting can read the numeric encounter count alone")
  T.eq(G.Results:GetProgressCount(record),1)
  T.eq(S.encounterReads,encounters+1,"reversing a progress sort reuses the same result snapshot")
  T.eq(S.playerReads,players,"progress sorting does not expand member details")
  T.eq(record.details,nil,"the count cache does not retain a roster")
 end
-for id=101,165 do G:GetResultDetails(id) end
-T.eq(G:GetResultCount(),65)
+for id=101,357 do G:GetResultDetails(id) end
+T.eq(G:GetResultCount(),257)
 T.eq(G:GetResult(101).details,nil,"old member snapshots leave the cache without dropping groups")
-T.ok(G:GetResult(165).details,"recently displayed detail remains reusable")
+T.ok(G:GetResult(357).details,"recently displayed detail remains reusable")
 local recentlyRead=G:GetResultDetails(102)
 G:GetResultDetails(101)
 T.eq(G:GetResult(102).details,recentlyRead,"a clean detail cache hit refreshes its LRU position")
 T.eq(G:GetResult(103).details,nil,"the least recently read snapshot is evicted instead of the recent cache hit")
 do
- G.Results:OnResultUpdated(165)
- local native=S.counts[165]
+ G.Results:OnResultUpdated(357)
+ local native=S.counts[357]
  native.classesByRole={HEALER={PRIEST=1}};native.NOROLE=0
  local weak=setmetatable({native},{__mode="v"})
  local reads=S.memberCountReads
- local counts=G.Results:GetMemberCounts(G:GetResult(165))
+ local counts=G.Results:GetMemberCounts(G:GetResult(357))
  T.same(counts,{TANK=0,HEALER=1,DAMAGER=0},"role views retain only their three consumed counts")
- T.eq(G.Results:GetMemberCounts(G:GetResult(165)),counts)
+ T.eq(G.Results:GetMemberCounts(G:GetResult(357)),counts)
  T.eq(S.memberCountReads,reads+1,"the reduced role snapshot still reuses its first native read")
  T.eq(native.classesByRole.HEALER.PRIEST,1,"normalization leaves the native response untouched")
- S.counts[165]=nil;native=nil;collectgarbage("collect")
+ S.counts[357]=nil;native=nil;collectgarbage("collect")
  T.eq(weak[1],nil,"the original native table and its nested class statistics can be collected")
- S.counts[165]={TANK=0,HEALER=1,DAMAGER=0}
+ S.counts[357]={TANK=0,HEALER=1,DAMAGER=0}
 end
 do
-	local details=G:GetResultDetails(165);local counts=G:GetResult(165).memberCounts;local reads=S.playerReads
+	local details=G:GetResultDetails(357);local counts=G:GetResult(357).memberCounts;local reads=S.playerReads
 	local infoReads=S.resultReads
 	G.Results:CommitResults(900)
 	T.eq(S.resultReads,infoReads,"bulk notifications in the same frame reuse normalized records")
-	T.eq(G:GetResultDetails(165),details,"an unchanged bulk snapshot retains member and encounter details")
-	T.eq(G:GetResult(165).memberCounts,counts);T.eq(S.playerReads,reads,"bulk refresh does not reread unchanged cached members")
+	T.eq(G:GetResultDetails(357),details,"an unchanged bulk snapshot retains member and encounter details")
+	T.eq(G:GetResult(357).memberCounts,counts);T.eq(S.playerReads,reads,"bulk refresh does not reread unchanged cached members")
 	local resultEvents=notifications.result or 0;local resultsEvents=notifications.results or 0
-	S.players[165][1].specName="戒律";S.encounters[165]={"Boss A","Boss B"}
-	G.Results:OnResultUpdated(165)
-	T.eq(G.Results:GetProgressCount(G:GetResult(165)),2,"a native result event invalidates the progress sort value")
-	local changed=G:GetResultDetails(165)
+	S.players[357][1].specName="戒律";S.encounters[357]={"Boss A","Boss B"}
+	G.Results:OnResultUpdated(357)
+	T.eq(G.Results:GetProgressCount(G:GetResult(357)),2,"a native result event invalidates the progress sort value")
+	local changed=G:GetResultDetails(357)
 	T.eq(changed,details,"specific updates refill the cached detail container")
 	T.eq(changed.members[1].specName,"戒律","a specific update refreshes members even when their count is unchanged")
 	T.eq(#changed.encounters,2,"a specific update refreshes native encounter progress")
 	T.eq(notifications.result,resultEvents+1);T.eq(notifications.results or 0,resultsEvents,"one result update publishes only one refresh notification")
-	S.encounters[165]=nil;G.Results:OnResultUpdated(165)
-	T.eq(G:GetResultDetails(165).encounters,nil,"unavailable native progress stays unknown after a previously known snapshot")
-	T.eq(G.Results:GetProgressCount(G:GetResult(165)),nil,"missing progress stays unknown for numeric sorting")
-	S.encounters[165]={};G.Results:OnResultUpdated(165)
-	T.same(G:GetResultDetails(165).encounters,{},"an explicit empty progress array remains a known zero-boss result")
-	T.eq(G.Results:GetProgressCount(G:GetResult(165)),0,"zero completed bosses remains a real sort value")
-	S.encounters[165]={"Boss A","Boss B"};G.Results:OnResultUpdated(165)
-	T.same(G:GetResultDetails(165).encounters,{"Boss A","Boss B"},"progress recovers through the same cached detail container")
-	S.results[164].numMembers=2;S.now=S.now+.02;G.Results:CommitResults(900)
-	T.eq(G:GetResult(164).detailsDirty,true,"bulk membership changes mark the existing detail container for refill")
-	T.eq(G:GetResultDetails(165),changed,"other results retain their cached details")
+	S.encounters[357]=nil;G.Results:OnResultUpdated(357)
+	T.eq(G:GetResultDetails(357).encounters,nil,"unavailable native progress stays unknown after a previously known snapshot")
+	T.eq(G.Results:GetProgressCount(G:GetResult(357)),nil,"missing progress stays unknown for numeric sorting")
+	S.encounters[357]={};G.Results:OnResultUpdated(357)
+	T.same(G:GetResultDetails(357).encounters,{},"an explicit empty progress array remains a known zero-boss result")
+	T.eq(G.Results:GetProgressCount(G:GetResult(357)),0,"zero completed bosses remains a real sort value")
+	S.encounters[357]={"Boss A","Boss B"};G.Results:OnResultUpdated(357)
+	T.same(G:GetResultDetails(357).encounters,{"Boss A","Boss B"},"progress recovers through the same cached detail container")
+	S.results[356].numMembers=2;S.now=S.now+.02;G.Results:CommitResults(900)
+	T.eq(G:GetResult(356).detailsDirty,true,"bulk membership changes mark the existing detail container for refill")
+	T.eq(G:GetResultDetails(357),changed,"other results retain their cached details")
 	G:GetResultDetails(103)
-	T.eq(G:GetResult(104).details,nil,"the same sixty-four-entry LRU survives bulk refreshes")
-	local retained=0;for id=101,165 do if G:GetResult(id).details then retained=retained+1 end end
-	T.ok(retained<=64,"preserving snapshots never increases the detail cache bound")
-	T.eq(G:GetResultCount(),65,"cache reuse preserves the complete native result set")
+	T.eq(G:GetResult(104).details,nil,"the same 256-entry LRU survives bulk refreshes")
+	local retained=0;for id=101,357 do if G:GetResult(id).details then retained=retained+1 end end
+	T.ok(retained<=256,"preserving snapshots never increases the detail cache bound")
+	T.eq(G:GetResultCount(),257,"cache reuse preserves the complete native result set")
 end
 G.Results:BeginSearch(901)
 do
@@ -1887,7 +1887,7 @@ do
  T.eq(S.resultReads,reads+3);T.ok(G.Results.updatePending,"events arriving during a commit remain queued")
  S.now=S.now+.2
  G.Game.frame:GetScript("OnUpdate")()
- T.eq(S.resultReads,reads+6,"a reentrant bulk still refreshes every result")
+ T.eq(S.resultReads,reads+4,"a reentrant bulk reconciles membership and rereads only dirty IDs")
  T.eq(G:GetResult(93001).name,"During commit")
  T.eq(G:GetResultDetails(93001).members[1].specName,"暗影")
  T.eq(G:GetResultDetails(93001).encounters[1],"Boss C")
@@ -1933,32 +1933,48 @@ end
 S.now=100
 do
  -- Bulk notifications share a fixed 200ms window; new events do not move its
- -- deadline, while individual changes stay prompt inside the window.
+ -- deadline, while individual changes stay prompt inside the window. At the
+ -- deadline, bulk reconciliation reads only added and dirty IDs and advances
+ -- existing records' age locally without rereading unchanged native entries.
  local savedResults,savedIDs=S.results,S.resultIDs
  S.resultIDs={93901,93902}
  S.results={
-  [93901]={activityIDs={502},name="Before A",numMembers=1},
-  [93902]={activityIDs={502},name="Before B",numMembers=2},
+  [93901]={activityIDs={502},name="Before A",numMembers=1,age=10},
+  [93902]={activityIDs={502},name="Before B",numMembers=2,age=25},
+  [93903]={activityIDs={502},name="Added C",numMembers=3,age=1},
  }
  G.Results:BeginSearch(939);G.Results:CommitResults(939)
  local reads=S.resultReads
  for step=1,9 do
   S.now=100+step*.02
-  S.results[93902].name="Latest bulk "..step;G.Results:QueueUpdate()
+  if step==1 then S.resultIDs={93901,93902,93903} end
+  S.results[93903].name="Added bulk "..step;G.Results:QueueUpdate()
   if step==3 then
    S.results[93901].name="Urgent single"
    for _=1,8 do G.Results:QueueUpdate(93901) end
   end
   G.Game.frame:GetScript("OnUpdate")()
   T.eq(S.resultReads-reads,step>=3 and 1 or 0,"waiting bulk events never reread the whole list")
-  T.eq(G:GetResult(93902).name,"Before B","bulk-only metadata waits for the fixed window")
+  T.eq(G:GetResult(93903),nil,"new bulk-only IDs wait for the fixed window")
   T.ok(G.Results.updatePending,"processing single IDs preserves the pending bulk snapshot")
  end
  T.eq(G:GetResult(93901).name,"Urgent single","single-ID events do not wait for the bulk window")
  S.now=100.2;G.Game.frame:GetScript("OnUpdate")()
- T.eq(S.resultReads-reads,3,"the deadline performs exactly one complete two-record read")
- T.eq(G:GetResult(93902).name,"Latest bulk 9","the deadline includes the latest event without postponing")
+ T.eq(S.resultReads-reads,2,"the deadline reads only the newly added ID without rereading unchanged records")
+ T.eq(G:GetResult(93903).name,"Added bulk 9","the deadline includes the latest added ID without postponing")
  T.eq(G.Results.updatePending,nil);T.eq(G.Game.frame:GetScript("OnUpdate"),nil)
+ -- Local age advances without native GetSearchResultInfo calls; unknown nil age stays nil.
+ S.results[93904]={activityIDs={502},name="Unknown age",numMembers=1}
+ S.resultIDs={93901,93902,93903,93904}
+ S.now=105.2;G.Results:QueueUpdate();reads=S.resultReads;G.Game.frame:GetScript("OnUpdate")()
+ T.eq(S.resultReads-reads,1,"incremental bulk reads only the newly added unknown-age ID")
+ T.eq(G:GetResult(93902).age,30,"unchanged records advance age locally from elapsed time")
+ T.eq(G:GetResult(93904).age,nil,"missing native age remains unknown")
+ S.now=108.2;G.Results:QueueUpdate();reads=S.resultReads;G.Game.frame:GetScript("OnUpdate")()
+ T.eq(S.resultReads-reads,0,"a bulk event with no membership or dirty changes makes zero native info reads")
+ T.eq(G:GetResult(93902).age,33)
+ T.eq(G:GetResult(93904).age,nil)
+ S.resultIDs={93901,93902}
  G.Results:QueueUpdate();G.Results:BeginSearch(9391)
  reads=S.resultReads;G.Results:QueueUpdate();G.Game.frame:GetScript("OnUpdate")()
  T.eq(S.resultReads-reads,2,"a new search starts immediately without the old throttle deadline")
@@ -1966,8 +1982,8 @@ do
  S.results,S.resultIDs=savedResults,savedIDs;S.now=100
 end
 do
- -- Dirty events are merged into one complete refresh, never a partially
- -- visible scan. Once the throttle opens, subscribers see the whole batch.
+ -- Incremental bulk reconciliation merges added, removed, and specifically dirty
+ -- IDs into one atomic view update without rereading unchanged existing records.
  local savedResults,savedIDs=S.results,S.resultIDs
  S.results={};S.resultIDs={}
  for id=94001,94100 do
@@ -1975,8 +1991,6 @@ do
   S.results[id]={activityIDs={502},name="Before "..id,numMembers=1,age=id-94000}
  end
  G.Results:BeginSearch(940);G.Results:CommitResults(940)
- for _,id in ipairs(S.resultIDs) do S.results[id].name="After "..id end
- S.results[94001].age=900
  S.results[94099].name="Urgent";S.results[94099].numMembers=4
  table.remove(S.resultIDs,50)
  S.resultIDs[#S.resultIDs+1]=94101
@@ -1995,7 +2009,7 @@ do
  for _=1,8 do G.Results:QueueUpdate();G.Results:QueueUpdate(94099) end
  T.eq(S.resultReads,reads,"dirty marking alone does not read native records")
  S.now=S.now+.2;G.Game.frame:GetScript("OnUpdate")()
- T.eq(S.resultReads-reads,100,"one flush reads each native ID once, including specifically dirty IDs")
+ T.eq(S.resultReads-reads,2,"one incremental bulk flush reads only the dirty ID and newly added ID")
  T.eq(G.Results.updatePending,nil,"one complete flush consumes the batch without a delayed continuation")
  T.eq(publications,1,"bulk and single-ID events publish one completed view update")
  T.eq(partial,false,"subscribers cannot observe a half-refreshed batch")
@@ -2006,12 +2020,11 @@ do
   T.ok(result,"all native results remain available")
   T.eq(result.name,native.name);T.eq(result.age,native.age);T.eq(result.numMembers,native.numMembers)
  end
- -- An explicit full commit still consumes later bulk-only metadata changes,
- -- even if the clock reports the same rendered frame.
- S.results[94001].name="Later bulk metadata";reads=S.resultReads
+ -- An explicit full commit still reads all current results, even on the same frame.
+ S.results[94001].name="Later full commit";S.results[94001].age=900;reads=S.resultReads
  G.Results:QueueUpdate();G.Results:CommitResults(G.Results.gen)
- T.eq(S.resultReads-reads,100,"a new bulk event invalidates same-frame metadata")
- T.eq(G:GetResult(94001).name,"Later bulk metadata")
+ T.eq(S.resultReads-reads,100,"an explicit full commit still refreshes every native record")
+ T.eq(G:GetResult(94001).name,"Later full commit")
  T.eq(G.Results.updatePending,nil,"an explicit complete commit consumes the pending window immediately")
 
  S.results[94001].name="Single A";S.results[94099].name="Single B"

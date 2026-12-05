@@ -413,7 +413,12 @@ function Library.AttachLayouts(UI)
  end
  local function TextHeight(self,r,width)
   local f=r.frame
-  local path,size,flags=f:GetFont();local spacing=f:GetSpacing() or 0;local wrap=f:CanWordWrap();local text=f:GetText() or ""
+  local path,size,flags,spacing,wrap,text
+  if r.contentMetrics then
+   path,size,flags,spacing,wrap,text=r.contentPath,r.contentSize,r.contentFlags,r.contentSpacing,r.contentWrap,r.contentText
+  else
+   path,size,flags=f:GetFont();spacing=f:GetSpacing() or 0;wrap=f:CanWordWrap();text=f:GetText() or ""
+  end
   if r.textWidth~=width or r.textScale~=r.scale or r.textPath~=path or r.textSize~=size or r.textFlags~=flags or r.textSpacing~=spacing or r.textWrap~=wrap or r.text~=text then
    if not measure then measure=UI.parent:CreateFontString(nil,"OVERLAY");measure:Hide() end
    measure:SetFont(path,size,flags);measure:SetSpacing(spacing);measure:SetWordWrap(wrap);measure:SetWidth(width/r.scale);measure:SetText(text)

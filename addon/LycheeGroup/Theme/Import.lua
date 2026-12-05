@@ -189,12 +189,19 @@ function Service:Migrate(store)
  if next(unknown) or next(legacy) then theme.legacy={user=unknown,presets=legacy} end
  store.presets,store.schema=presets,2
 end
+function Service:Builtin(id)
+ local package=self.builtins and self.builtins[id]
+ if package then return package end
+ local definition=A.BuiltinThemes and A.BuiltinThemes[id]
+ if not definition then return nil end
+ self.builtins=self.builtins or {}
+ package={schema=1,id=id,revision=definition.revision,name=definition.name,values=assert(Values(definition))}
+ self.builtins[id]=package
+ return package
+end
 function Service:Bind()
  self.stores={};self.bindingErrors={}
  self.builtins={}
- for id,definition in pairs(A.BuiltinThemes or {}) do
-  self.builtins[id]={schema=1,id=id,revision=definition.revision,name=definition.name,values=assert(Values(definition))}
- end
  for _,storage in ipairs({"account","character"}) do
   local store=Configuration.stores[storage];local root=Configuration.roots[storage]
   local theme,err=Configuration:BindTable(root,store,"theme","uiConfig.theme")
@@ -219,7 +226,8 @@ function Service:Bind()
 end
 function Service:Package(id,stores)
  stores=stores or self.stores
- if self.builtins[id] then return self.builtins[id],"builtin" end
+ local builtin=self:Builtin(id)
+ if builtin then return builtin,"builtin" end
  for _,storage in ipairs({"character","account"}) do
   if stores[storage].presets[id]~=nil then return stores[storage].presets[id],storage end
  end
@@ -254,13 +262,14 @@ function Service:Source(stores,defaultsOnly)
  local selection={id=id or false,revision=revision,storage=owner,activationStorage=activation}
  return {selection=selection,values=revision~=nil and package.values or {},overrides={account=stores.account.overrides,character=stores.character.overrides},error=err}
 end
+local LAZY_STARTUP_SCOPES={main=true}
 function A:InitializeRuntimeTheme()
  if self.RuntimeTheme then return end
  Service:Bind()
  local source=Service:Source()
- local runtime,err=self.Appearance:Compile(source)
+ local runtime,err=self.Appearance:Compile(source,LAZY_STARTUP_SCOPES)
  if not runtime then
-  runtime=assert(self.Appearance:Compile({selection={id=false},values={},overrides={}}))
+  runtime=assert(self.Appearance:Compile({selection={id=false},values={},overrides={}},LAZY_STARTUP_SCOPES))
   runtime.error, runtime.requested=err,source
  end
  self.RuntimeTheme=runtime
@@ -377,7 +386,7 @@ function API:List(options)
  end
  if options and options.includeBuiltins then
   Add(A.ThemeDefaults.id,A.ThemeDefaults,"builtin")
-  for id,package in pairs(Service.builtins) do Add(id,package,"builtin") end
+  for id in pairs(A.BuiltinThemes or {}) do Add(id,Service:Builtin(id),"builtin") end
  end
  for _,storage in ipairs({"character","account"}) do for id,package in pairs(Service.stores[storage].presets) do
   Add(id,package,storage)

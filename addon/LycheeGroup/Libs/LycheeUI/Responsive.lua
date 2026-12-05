@@ -474,28 +474,29 @@ function Library.AttachResponsive(UI)
   if not UI.elements[target] and controller and controller.context==UI and not controller.hasOverrides then controller:Release() end
   return target
  end
+ local function InvalidateOwner(owner,reason)
+  local context=owner._layoutContext
+  if owner.mode=="flex" and owner.options.track and context then context:_TrackLayout(owner) end
+  owner:Invalidate(reason or "content")
+ end
  function C.InvalidateLayout(target,reason)
-  local function Invalidate(owner)
-   local context=owner._layoutContext
-   if owner.mode=="flex" and owner.options.track and context then context:_TrackLayout(owner) end
-   owner:Invalidate(reason or "content")
-  end
   local own=target._lycheeBoxLayout
-  if own then Invalidate(own) end
   local fields=target._lycheeLayoutFields
+  local inputs=target._lycheeLayoutInputs
+  if not (own or fields or inputs) then return target end
+  if own then InvalidateOwner(own,reason) end
   if fields then
    local w,h,p=fields.width,fields.height,fields.points
-   if w and w~=own then Invalidate(w) end
-   if h and h~=w and h~=own then Invalidate(h) end
-   if p and p~=w and p~=h and p~=own then Invalidate(p) end
+   if w and w~=own then InvalidateOwner(w,reason) end
+   if h and h~=w and h~=own then InvalidateOwner(h,reason) end
+   if p and p~=w and p~=h and p~=own then InvalidateOwner(p,reason) end
   end
-  local inputs=target._lycheeLayoutInputs
   if inputs then
    local w,h,p=fields and fields.width,fields and fields.height,fields and fields.points
    if inputs.mode=="flex" then
-    if inputs~=own and inputs~=w and inputs~=h and inputs~=p then Invalidate(inputs) end
+    if inputs~=own and inputs~=w and inputs~=h and inputs~=p then InvalidateOwner(inputs,reason) end
    else
-    for layout in pairs(inputs) do if layout~=own and layout~=w and layout~=h and layout~=p then Invalidate(layout) end end
+    for layout in pairs(inputs) do if layout~=own and layout~=w and layout~=h and layout~=p then InvalidateOwner(layout,reason) end end
    end
   end
   return target

@@ -215,6 +215,14 @@ end
 -- 名字与服务器共同确定身份。name 可携带 "名字-服务器";显式 realm 优先。
 -- 无法取得服务器时返回 nil,调用方按未知身份处理,不猜测命中。
 local ownRealm
+local pkKey,pkName,pkRealm={},{},{}
+local pkCount,pkRealmStamp=0,nil
+local MAX_PLAYER_KEY_CACHE=512
+
+local function ClearPlayerKeyCache()
+	for k in pairs(pkKey) do pkKey[k],pkName[k],pkRealm[k]=nil,nil,nil end
+	pkCount=0
+end
 
 local function LocalRealm()
 	if ownRealm then return ownRealm end
@@ -223,7 +231,7 @@ local function LocalRealm()
 	if value == nil and GetRealmName then value = GetRealmName() end
 	if issecretvalue and issecretvalue(value) then return nil end
 	if type(value) ~= "string" then return nil end
-	value = value:gsub("%s+", "")
+	if value:find("%s") then value = value:gsub("%s+", "") end
 	if value ~= "" then ownRealm = value end
 	return ownRealm
 end
@@ -232,16 +240,63 @@ function A:PlayerKey(name, realm)
 	if issecretvalue and (issecretvalue(name) or issecretvalue(realm)) then return nil end
 	if type(name) ~= "string" then return nil end
 	if realm ~= nil and type(realm) ~= "string" then return nil end
-	name = name:gsub("^%s+", ""):gsub("%s+$", "")
-	if name == "" then return nil end
-	local clean, embedded = name:match("^([^%-]+)%-(.+)$")
-	if clean then
+	if realm == nil then
+		local localRealm = ownRealm or LocalRealm()
+		if pkRealmStamp ~= localRealm then
+			if pkCount > 0 then ClearPlayerKeyCache() end
+			pkRealmStamp = localRealm
+		end
+		local cached = pkKey[name]
+		if cached ~= nil then
+			if cached == false then return nil end
+			return cached, pkName[name], pkRealm[name]
+		end
+		local raw = name
+		local len = #raw
+		if len == 0 then return nil end
+		local trimmed = raw
+		if raw:byte(1) <= 32 or raw:byte(len) <= 32 then
+			trimmed = raw:gsub("^%s+", ""):gsub("%s+$", "")
+			if trimmed == "" then
+				if pkCount >= MAX_PLAYER_KEY_CACHE then ClearPlayerKeyCache() end
+				pkCount = pkCount + 1; pkKey[raw] = false
+				return nil
+			end
+		end
+		local clean, resolvedRealm = trimmed, nil
+		local dash = trimmed:find("-", 1, true)
+		if dash and dash > 1 and dash < #trimmed then
+			clean = trimmed:sub(1, dash - 1)
+			resolvedRealm = trimmed:sub(dash + 1)
+			if resolvedRealm:find("%s") then
+				resolvedRealm = resolvedRealm:gsub("%s+", "")
+				if resolvedRealm == "" then resolvedRealm = nil end
+			end
+		end
+		if not resolvedRealm then resolvedRealm = localRealm end
+		if not resolvedRealm then return nil end
+		local full = (trimmed == raw and dash and resolvedRealm == trimmed:sub(dash + 1)) and raw or (clean .. "-" .. resolvedRealm)
+		if pkCount >= MAX_PLAYER_KEY_CACHE then ClearPlayerKeyCache() end
+		pkCount = pkCount + 1
+		pkKey[raw], pkName[raw], pkRealm[raw] = full, clean, resolvedRealm
+		return full, clean, resolvedRealm
+	end
+	local len = #name
+	if len == 0 then return nil end
+	if name:byte(1) <= 32 or name:byte(len) <= 32 then
+		name = name:gsub("^%s+", ""):gsub("%s+$", "")
+		if name == "" then return nil end
+	end
+	local dash = name:find("-", 1, true)
+	if dash and dash > 1 and dash < #name then
+		local clean = name:sub(1, dash - 1)
+		local embedded = name:sub(dash + 1)
 		name = clean
-		if realm == nil or realm == "" then realm = embedded end
+		if realm == "" then realm = embedded end
 	end
 	-- 键内服务器统一去空格:同一名玩家无论显示名还是规范化名都得到同一键。
 	if realm ~= nil and realm ~= "" then
-		realm = (realm:gsub("%s+", ""))
+		if realm:find("%s") then realm = (realm:gsub("%s+", "")) end
 		if realm == "" then realm = nil end
 	end
 	if realm == nil or realm == "" then
@@ -267,8 +322,15 @@ end
 
 -- ---------------------------------------------------------------- 设置
 
+local settingPaths = {}
+
 function A:GetSetting(key)
-	if self.Configuration.definitions["settings."..key] then return self.Configuration:Get("settings."..key) end
+	local path = settingPaths[key]
+	if not path then
+		path = "settings." .. key
+		settingPaths[key] = path
+	end
+	if self.Configuration.definitions[path] then return self.Configuration:Get(path) end
 	if CHARACTER_DEFAULTS[key] ~= nil then return self.charPrefs[key] end
 	return self.db[key]
 end
@@ -277,7 +339,12 @@ end
 function A:SetSetting(key, value)
 	if key == "fontScale" then value = FontScale(value) end
 	if type(key)~="string" or value==nil then return false,"a setting key and value are required; use Configuration:Reset to clear an override" end
-	local path="settings."..key;local definition=self.Configuration.definitions[path]
+	local path = settingPaths[key]
+	if not path then
+		path = "settings." .. key
+		settingPaths[key] = path
+	end
+	local definition=self.Configuration.definitions[path]
 	if not definition then return false,"unknown setting: "..key end
 	return self.Configuration:Set({[path]=value},{storage=definition.storage})
 end

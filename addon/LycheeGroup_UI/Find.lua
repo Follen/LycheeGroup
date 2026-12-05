@@ -131,8 +131,12 @@ local function SameResultClick(row,id,record)
  return record.partyGUID==nil and record==clickedRecord
 end
 local function Active(app) return UI:GetGroup().Applications:IsActive(app.id) end
-local function NameOnly(value) return value and value:match("^[^-]+") or L.unknown end
-local function Detail(record) return UI:GetGroup().Results:GetDetails(record) end
+local function NameOnly(value)
+ if not value then return L.unknown end
+ local dash=value:find("-",1,true)
+ return dash and value:sub(1,dash-1) or value
+end
+local function Detail(record) return UI:GetGroup().Results:GetDetails(record,true) end
 local function ResultTooltipArea(row,list)
  UI:BindTooltipArea(row,list.tooltipFraction,
   function(r) return r:IsEnabled() and r.key and r._hitVisible and list.clip:IsMouseOver() end,
@@ -146,20 +150,27 @@ local function RosterColumns(roster)
  end
 end
 local function MemberIconScale() return A:GetSetting("memberIconScale")/100 end
-local function ResultMemberWidth()
+local function ResultMemberWidth(scaleFactor)
  -- Include the one-unit role-badge overhang on either side of the roster.
- return math.max(138,math.ceil(100*T.findMemberBaseScale*T.findMemberScaleAdjustment*MemberIconScale()))
+ return math.max(138,math.ceil(100*T.findMemberBaseScale*T.findMemberScaleAdjustment*(scaleFactor or MemberIconScale())))
 end
 local function LayoutMembers(row)
  -- Fixed raid columns keep one- and two-digit counts aligned across rows.
  row.roster:SetWidth(row.isParty and row.partyWidth or 132)
- local scale=row.partyScale*(row.membersCompact and 1 or MemberIconScale())
+ local scaleFactor=row.membersCompact and 1 or MemberIconScale()
+ local scale=row.partyScale*scaleFactor
  row.roster:SetScale(row.isParty and scale or 1)
- if not row.membersCompact then for _,slot in ipairs(row.roster.slots) do UI:UpdateMemberIconStyle(slot.icon,row.isParty and slot.icon:IsShown()) end end
+ local wantCrown
+ if not row.membersCompact then
+  local shape=A:GetSetting("memberIconShape")
+  local wantBorder=A:GetSetting("memberClassBorder")
+  wantCrown=A:GetSetting("memberLeaderMark")
+  for _,slot in ipairs(row.roster.slots) do UI:UpdateMemberIconStyle(slot.icon,row.isParty and slot.icon:IsShown(),shape,wantBorder,wantCrown) end
+ end
  row.roster:ClearAllPoints()
  local x=row.membersX
  if row.isParty then
-  row.membersButton:SetSize(row.membersCompact and 138 or ResultMemberWidth(),math.max(row.membersCompact and 18 or 24,math.ceil(18*scale)));row.roster:SetPoint("CENTER")
+  row.membersButton:SetSize(row.membersCompact and 138 or ResultMemberWidth(scaleFactor),math.max(row.membersCompact and 18 or 24,math.ceil(18*scale)));row.roster:SetPoint("CENTER")
  else
   -- Keep the columns in place while the hover/click area fits the visible count.
   x=x-3
@@ -170,7 +181,7 @@ local function LayoutMembers(row)
  end
  if row.membersWidth then x=row.membersX+(row.membersWidth-(row.isParty and row.membersButton:GetWidth() or 138))/2-(row.isParty and 0 or 3) end
  local y=row.resultContentOffset or 0
- if row.isParty and not row.membersCompact and A:GetSetting("memberLeaderMark") then
+ if row.isParty and not row.membersCompact and wantCrown then
   local crownHeight=math.min(14*scale,19)
   local contentHeight=row:GetHeight()-(row.resultContentOffset or 0)*2
   y=y-math.max(0,10*scale+crownHeight+1-contentHeight/2+2)
@@ -198,7 +209,12 @@ local function BuildMembers(row,x,compact)
  end)
  row.membersButton:SetStyle({height=compact and 18 or 24,radius=6})
  row.roster=UI:CreateRoster(row.membersButton,18,partyGap);row.roster:SetSize(T.findRowRosterWidth,compact and 18 or 20);row.roster:SetPoint("CENTER");RosterColumns(row.roster)
- if not compact then for _,slot in ipairs(row.roster.slots) do slot.icon.memberStyle=true end end
+ if not compact then
+  for _,slot in ipairs(row.roster.slots) do
+   slot.icon.memberStyle=true
+   UI:EnsureMemberDecorations(slot.icon)
+  end
+ end
  if compact then for _,item in ipairs(row.roster.counts) do C.SetFont(item.text,12);C.SetLineHeight(item.text,14,true) end end
  row.count=C.Text(row,"",T.findTableFontSize,"muted",T.findRowCountWidth);row.count:SetWidth(T.findRowCountWidth);C.SetLineHeight(row.count,T.findTableLineHeight,true);row.count:SetJustifyH("CENTER");row.count:SetWordWrap(false)
  LayoutMembers(row)
@@ -237,6 +253,21 @@ function P:GetActivitySortRanks()
  end
  return self.activitySortRanks
 end
+local sortGroup,sortValues,sortCautions,sortDesc
+local function CompareResultIDs(a,b)
+ if sortCautions[a]~=sortCautions[b] then return not sortCautions[a] end
+ local ar,br=sortGroup:GetResult(a),sortGroup:GetResult(b)
+ local ad,bd=DeclinedAt(ar)~=nil,DeclinedAt(br)~=nil
+ if ad~=bd then return not ad end
+ local af,bf=HasRelations(ar),HasRelations(br)
+ if af~=bf then return af end
+ local av,bv=sortValues[a],sortValues[b]
+ if av~=bv then
+  if av==nil then return false elseif bv==nil then return true end
+  if sortDesc then return av>bv else return av<bv end
+ end
+ return a<b
+end
 function P:SortResultIDs(ids)
  local prefs=self.resultsHeader.state;local key=prefs.sortKey
  if not key then return ids end
@@ -256,20 +287,9 @@ function P:SortResultIDs(ids)
   end
   sorted[i]=id;values[id]=value
  end
- table.sort(sorted,function(a,b)
-  if cautions[a]~=cautions[b] then return not cautions[a] end
-  local ar,br=group:GetResult(a),group:GetResult(b)
-  local ad,bd=DeclinedAt(ar)~=nil,DeclinedAt(br)~=nil
-  if ad~=bd then return not ad end
-  local af,bf=HasRelations(ar),HasRelations(br)
-  if af~=bf then return af end
-  local av,bv=values[a],values[b]
-  if av~=bv then
-   if av==nil then return false elseif bv==nil then return true end
-   if prefs.descending then return av>bv else return av<bv end
-  end
-  return a<b
- end)
+ sortGroup,sortValues,sortCautions,sortDesc=group,values,cautions,prefs.descending
+ table.sort(sorted,CompareResultIDs)
+ sortGroup=nil
  return sorted
 end
 function P:OnHeaderSort()
@@ -1938,6 +1958,17 @@ function P:ReadSearchState()
  if message==self.dismissedStatus then message="" else self.dismissedStatus=nil end
  self:SetStatus(message)
 end
+local appSortKey,appSortDesc
+local function CompareAppIDs(a,b)
+ local aa,ab=state.apps[a],state.apps[b]
+ local av=appSortKey=="members" and (aa.result and aa.result.numMembers) or aa.expiresAt
+ local bv=appSortKey=="members" and (ab.result and ab.result.numMembers) or ab.expiresAt
+ if av~=bv then
+  if av==nil then return false elseif bv==nil then return true end
+  if appSortDesc then return av>bv else return av<bv end
+ end
+ return a<b
+end
 function P:RefreshApplications(changedKeys)
  if UI.hiding or not self.frame:IsVisible() then return end
  wipe(state.apps);wipe(state.appIDs);local cat=Category();local categoryCount=0
@@ -1949,19 +1980,8 @@ function P:RefreshApplications(changedKeys)
  end
  local prefs=self.applicationHeader.state
  if prefs.sortKey then
-  local function Value(id)
-   local app=state.apps[id]
-   if prefs.sortKey=="members" then return app.result and app.result.numMembers end
-   return app.expiresAt
-  end
-  table.sort(state.appIDs,function(a,b)
-   local av,bv=Value(a),Value(b)
-   if av~=bv then
-    if av==nil then return false elseif bv==nil then return true end
-    if prefs.descending then return av>bv else return av<bv end
-   end
-   return a<b
-  end)
+  appSortKey,appSortDesc=prefs.sortKey,prefs.descending
+  table.sort(state.appIDs,CompareAppIDs)
  end
  local count=#state.appIDs
  if self.appList.viewportHeight~=math.max(1,math.min(3,count)*self.appList.rowHeight) then changedKeys=nil end

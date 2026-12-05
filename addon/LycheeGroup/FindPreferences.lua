@@ -13,9 +13,10 @@ end
 local function Optional(check) return function(value) return value==false or check(value),"expected false or a valid search preference" end end
 local function Add(name,kind,check,choices)
  fields[#fields+1]=name
- templates[name]={default=false,type=kind,validate=check,enum=choices,storage="character"}
+ local template={default=false,type=kind,validate=check,enum=choices,storage="character"}
+ templates[name]=template
  for _,category in ipairs(F.categories) do
-  definitions[prefix.."categories."..category.."."..name]={default=false,type=kind,validate=check,enum=choices,storage="character"}
+  definitions[prefix.."categories."..category.."."..name]=template
  end
 end
 local function CategoryKey(value) return type(value)=="string" and (value=="seasonDungeon" or value=="seasonRaid" or value:match("^%d+$") and tonumber(value)>0) end

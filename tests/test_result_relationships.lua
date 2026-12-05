@@ -79,10 +79,10 @@ local shared=details.relationships
 S.friends.bnet={"Application nickname"};G.Results:OnResultUpdated(1)
 T.eq(G.Results:GetDetails(app.result).relationships,shared)
 T.eq(shared.bnet[1],"Application nickname")
-S.ids={};for id=1,65 do S.ids[id]=id end
+S.ids={};for id=1,257 do S.ids[id]=id end
 G.Results:CommitResults(1)
-for id=2,65 do G.Results:GetDetails(id) end
-T.eq(record.details,nil,"the existing 64-result LRU still evicts the oldest full detail")
+for id=2,257 do G.Results:GetDetails(id) end
+T.eq(record.details,nil,"the 256-result LRU still evicts the oldest full detail")
 local rebuilt=G.Results:GetDetails(app.result)
 T.ok(rebuilt~=details);T.ok(rebuilt.relationships~=shared,"LRU eviction does not retain a hidden relationship pool")
 T.same(rebuilt.relationships,{bnet={"Application nickname"},character={},guild={}})

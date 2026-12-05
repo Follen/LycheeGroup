@@ -38,18 +38,23 @@ function S:Class(token)
  if entry then return entry.id,entry.name end
 end
 function S:Find(token,nameOrID)
+ if nameOrID==nil or nameOrID=="" then return end
  local classID=self:Class(token)
  if not classID then return end
  local entries=byClassName[classID]
- if not entries then entries={};byClassName[classID]=entries end
- local entry=entries[nameOrID]
+ local entry=entries and entries[nameOrID]
  if entry then return entry.id,entry.name,entry.icon end
- for index=1,C_SpecializationInfo.GetNumSpecializationsForClassID(classID) do
+ if not entries then entries={};byClassName[classID]=entries end
+ local count=C_SpecializationInfo.GetNumSpecializationsForClassID(classID) or 0
+ for index=1,count do
   local id,label,_,icon=GetSpecializationInfoForClassID(classID,index)
-  Remember(id,label,icon)
   if id and label and icon then
-   local found={id=id,name=label,icon=icon}
-   entries[label]=found;entries[id]=found
+   local cached=entries[id]
+   if not cached or cached.name~=label or cached.icon~=icon then
+    cached={id=id,name=label,icon=icon}
+   end
+   entries[id]=cached;entries[label]=cached
+   if not byID[id] then byID[id]=cached end
   end
   if id==nameOrID or label==nameOrID then return id,label,icon end
  end

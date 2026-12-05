@@ -433,6 +433,7 @@ local function Bosses(activity)
  return list
 end
 
+local progressTextCache={}
 function UI:ProgressText(record,details)
  local list=Bosses(record.activity)
  if not list or #list==0 then return "—" end
@@ -440,7 +441,12 @@ function UI:ProgressText(record,details)
  if details then count=details.encounters and #details.encounters
  else count=self:GetGroup().Results:GetProgressCount(record) end
  if count==nil then return "—" end
- return count.."/"..#list
+ local total=#list
+ local row=progressTextCache[total]
+ if not row then row={};progressTextCache[total]=row end
+ local text=row[count]
+ if not text then text=count.."/"..total;row[count]=text end
+ return text
 end
 function Tip:OpenRosterMenu(button,member)
  self.pinned=true;self.outsideClicks:Show();UI.Motion:Stop(self);self:ClearHoverTransit()

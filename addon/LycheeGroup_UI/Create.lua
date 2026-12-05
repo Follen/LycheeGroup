@@ -1276,6 +1276,15 @@ function P:LayoutBatches(ids)
  self.appIDs,self.batchTops,self.batchLayouts=ids,batchTops,batchLayouts
  self.batchBody:SetHeight(math.max(1,top));self:LayoutApplicantViewport()
 end
+local applicantSortGroup,applicantSortKey,applicantSortDescending,applicantSortValues
+local function CompareApplicants(a,b)
+ if applicantSortKey and applicantSortValues[a]~=applicantSortValues[b] then
+  if applicantSortValues[a]==nil then return false elseif applicantSortValues[b]==nil then return true end
+  if applicantSortDescending then return applicantSortValues[a]>applicantSortValues[b] else return applicantSortValues[a]<applicantSortValues[b] end
+ end
+ local x,y=applicantSortGroup:GetApplicant(a),applicantSortGroup:GetApplicant(b)
+ return x.displayOrderID==y.displayOrderID and a>b or x.displayOrderID<y.displayOrderID
+end
 function P:RefreshApplicants()
  if UI.hiding then return end
  if not self.manage:IsVisible() then self.applicantsDirty=true;return end
@@ -1321,14 +1330,9 @@ function P:RefreshApplicants()
   for key,present in pairs(timeModes) do if not present then timeModes[key]=nil end end
   if not next(timeModes) then self.applicantTimeModes=nil end
  end
- table.sort(ids,function(a,b)
-  if sortKey and values[a]~=values[b] then
-   if values[a]==nil then return false elseif values[b]==nil then return true end
-   if state.descending then return values[a]>values[b] else return values[a]<values[b] end
-  end
-  local x,y=group:GetApplicant(a),group:GetApplicant(b)
-  return x.displayOrderID==y.displayOrderID and a>b or x.displayOrderID<y.displayOrderID
- end)
+ applicantSortGroup,applicantSortKey,applicantSortDescending,applicantSortValues=group,sortKey,state.descending,values
+ table.sort(ids,CompareApplicants)
+ applicantSortGroup,applicantSortKey,applicantSortDescending,applicantSortValues=nil,nil,nil,nil
  self.applicantsDirty=nil
  self:LayoutBatches(ids)
  if self.targetApplicantID then

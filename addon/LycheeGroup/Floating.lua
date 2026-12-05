@@ -120,7 +120,25 @@ function F:Build()
   F.frame:StopMovingOrSizing();F.dragging=nil
   if not F.standaloneTest then local point,_,relativePoint,x,y=F.frame:GetPoint();A.Appearance:SaveFloatingPosition({point=point,relativePoint=relativePoint,x=x,y=y}) end
  end)
- local panel=CreateFrame("Frame",nil,f);panel:SetSize(T.floatingRowWidth+T.floatingPanelPaddingX*2,220);C.SetPoint(panel,"BOTTOMLEFT",f,"TOPLEFT",0,"floatingAnchorGap");panel:SetFrameStrata("DIALOG");panel:EnableMouse(true);panel:Hide();self.panel=panel
+ local panel=CreateFrame("Frame",nil,f);panel:Hide();self.panel=panel
+ self.batches={};self.rows={}
+ button:HookScript("OnEnter",function() if F.popupAnchor then F:Dismiss() end;F:ShowPanel() end);button:HookScript("OnLeave",function() F:ScheduleHide() end)
+ f:SetScript("OnShow",function() F:Update() end)
+ f:SetScript("OnHide",function()
+  if F.dragging then F.frame:StopMovingOrSizing();F.dragging=nil end
+  F.dragClick=nil;F:SetAttention(false)
+  if not F.popupAnchor then F:Dismiss();F.context.Motion:StopAll() end
+  F:PublishStatus()
+ end)
+ f:RegisterEvent("DISPLAY_SIZE_CHANGED");f:RegisterEvent("UI_SCALE_CHANGED");f:SetScript("OnEvent",function() F:UpdateSettings() end)
+ Element(f,"floating.window");Element(button,"floating.button");Element(logoAnchor,"floating.logoAnchor");Element(art,"floating.logo");Element(self.ownCount,"floating.count")
+ self:ResetPosition(true);ApplyElements()
+end
+function F:EnsurePanel()
+ if self.panelBuilt then return end
+ self.panelBuilt=true
+ local f,panel=self.frame,self.panel
+ panel:SetSize(T.floatingRowWidth+T.floatingPanelPaddingX*2,220);C.SetPoint(panel,"BOTTOMLEFT",f,"TOPLEFT",0,"floatingAnchorGap");panel:SetFrameStrata("DIALOG");panel:EnableMouse(true)
  panel.background=C.Surface(panel,{color="floatingPanelSurface",hoverColor="floatingPanelSurface",radius="floatingPanelRadius"})
  self.heading=Text(panel,T.floatingHeaderFont,T.floatingRowWidth);C.SetLineHeight(self.heading,T.floatingHeaderLine);self.heading:SetWordWrap(true)
  self.headingDot=C.Icon(panel,T.floatingHeaderDotSize);self.headingDot:SetTexture(T.productMedia.."floating-dot.tga",nil,nil,T.floatingIconFilter)
@@ -156,7 +174,7 @@ function F:Build()
  self.scrollBar=C.ScrollBar(panel);self.scrollBar:SetHeight(252);C.SetPoint(self.scrollBar,"TOPRIGHT",self.scrollBar:GetParent(),"TOPRIGHT","floatingScrollBarToprightX","floatingScrollBarToprightY")
  self.thumb=self.scrollBar.thumb
  self.scrollBar:SetScript("OnValueChanged",function(_,value) if not F.syncScroll then F:SetOffset(value,false) end end)
- self.batches={};self.CreateBatch=function(self)
+ self.CreateBatch=function(self)
   local i=#self.batches+1;local batch=CreateFrame("Button",nil,self.body);batch:SetWidth(T.floatingRowWidth);batch.background=C.Surface(batch,{color="floatingCardSurface",hoverColor="floatingCardHover",radius="floatingCardRadius"});batch.background:Hide()
   batch:SetScript("OnEnter",function() if batch.exit then return end;F:CancelHide();batch.background:SetHovered(true) end)
   batch:SetScript("OnLeave",function() if batch.pressedKey then batch.pressCancelled=true end;batch.background:SetHovered(batch:IsMouseOver());F:ScheduleHide() end)
@@ -165,7 +183,7 @@ function F:Build()
   batch:SetScript("OnHide",function() SetActionTarget(batch,nil) end)
   Element(batch,"floating.batch",batch,"floating.batch");batch:Hide();self.batches[i]=batch;return batch
  end
- self.rows={};self.CreateRow=function(self,kind)
+ self.CreateRow=function(self,kind)
   local i=#self.rows+1
   local row=CreateFrame("Button",nil,self.body);row.kind=kind;row:SetWidth(T.floatingRowWidth);row:SetHeight(48);row:SetFrameLevel(self.body:GetFrameLevel()+3)
   row.name=Text(row,T.listTitleSize,180);C.SetPoint(row.name,"TOPLEFT",row.name:GetParent(),"TOPLEFT",40,-7);row.name:SetWordWrap(false)
@@ -230,19 +248,9 @@ function F:Build()
  self.waitIcon=C.Icon(self.emptyCard,T.floatingWaitIconSize);self.waitIcon:SetTexture(T.productMedia.."floating-waiting.tga",nil,nil,T.floatingIconFilter);self.waitIcon:SetVertexColor(unpack(T.muted));self.waitIcon:Hide()
  self.empty=Text(self.emptyCard,14,292);self.empty:SetPoint("CENTER");self.empty:SetJustifyH("CENTER");self.empty:SetWordWrap(false);C.SetLineHeight(self.empty,20,true);self.empty:SetTextColor(unpack(T.muted))
  self.measure=Text(panel,14,300);self.measure:SetWordWrap(true);self.measure:Hide();self.empty:SetText(zh and "暂无申请" or "No applications")
- button:HookScript("OnEnter",function() if F.popupAnchor then F:Dismiss() end;F:ShowPanel() end);button:HookScript("OnLeave",function() F:ScheduleHide() end)
- f:SetScript("OnShow",function() F:Update() end)
- f:SetScript("OnHide",function()
-  if F.dragging then F.frame:StopMovingOrSizing();F.dragging=nil end
-  F.dragClick=nil;F:SetAttention(false)
-  if not F.popupAnchor then F:Dismiss();F.context.Motion:StopAll() end
-  F:PublishStatus()
- end)
  panel:SetScript("OnEnter",function() F:CancelHide() end);panel:SetScript("OnLeave",function() F:ScheduleHide() end)
- f:RegisterEvent("DISPLAY_SIZE_CHANGED");f:RegisterEvent("UI_SCALE_CHANGED");f:SetScript("OnEvent",function() F:UpdateSettings() end)
- Element(f,"floating.window");Element(button,"floating.button");Element(logoAnchor,"floating.logoAnchor");Element(art,"floating.logo");Element(self.ownCount,"floating.count")
  for _,field in ipairs({"panel","heading","headingDot","cancel","scroll","body","scrollBar","emptyCard","empty","waitIcon"}) do Element(self[field],"floating."..field) end
- self:ResetPosition(true);ApplyElements()
+ panel:SetScale(A:GetSetting("floatingScale")/100*UIParent:GetEffectiveScale()/panel:GetParent():GetEffectiveScale());ApplyElements()
 end
 function F:PlayAttention()
  if self.attentionTimer then self.attentionTimer:Cancel() end
@@ -365,6 +373,7 @@ end
 function F:ShowExternalPanel(owner,anchor)
  if not anchor:IsVisible() or self.dragging then return false end
  if not self.frame then self:Build();self:UpdateSettings() end
+ self:EnsurePanel()
  if self.popupOwner~=owner or self.popupAnchor~=anchor then self:Dismiss() end
  self.popupOwner,self.popupAnchor=owner,anchor
  if self.panel:GetParent()~=UIParent then self.panel:SetParent(UIParent) end
@@ -389,7 +398,7 @@ function F:LayoutEntry()
   self.entryItems[2].width=countWidth
   self.entryOptions.x,self.entryOptions.gap=T.floatingLogoAnchorLeftX,T.floatingCountLeftX;self.entryLayout:Layout()
  end
- self.panel:SetScale(A:GetSetting("floatingScale")/100*UIParent:GetEffectiveScale()/self.panel:GetParent():GetEffectiveScale());ApplyElements()
+ if self.panelBuilt then self.panel:SetScale(A:GetSetting("floatingScale")/100*UIParent:GetEffectiveScale()/self.panel:GetParent():GetEffectiveScale()) end;ApplyElements()
 end
 -- The public API supplies an existing mouse target; the same logo and list
 -- move with it. The adapter keeps ownership of that target's clicks.
@@ -500,6 +509,7 @@ local function MeasureMember(self,cache,member,hideRating,group)
 end
 function F:ShowPanel()
  if self.dragging or not (self.popupAnchor or A:GetSetting("floating") or self.standaloneTest) or not self:GetAnchor():IsVisible() or next(exits) then return end
+ self:EnsurePanel()
  self:CancelHide();entryCount=0;self.entries,self.entryTops=entries,tops
  self.entriesVersion=(self.entriesVersion or 0)+1
  local group=A.Group;local total=0;local pending=false;local batchCount=0;local now=GetTime()
@@ -611,6 +621,7 @@ function F:ShowPanel()
 end
 -- Host movement changes viewport geometry without invalidating measured entries.
 function F:LayoutPanel()
+ self:EnsurePanel()
  local total=self.body:GetHeight();local canCancel=self.cancel:IsShown();local hasHeading=self.heading:IsShown()
  local width=T.floatingRowWidth
  if self.emptyCard:IsShown() and not hasHeading then width=math.max(T.floatingEmptyMinWidth,math.ceil(self.empty:GetUnboundedStringWidth())+T.floatingEmptyTextInset*2) end

@@ -208,7 +208,43 @@ end
 local function Layer(into,source,rank,ranks)
  for key,value in pairs(source) do into[key]=value;ranks[key]=rank end
 end
-function Appearance:Compile(source)
+local function CompileScope(scope,defaults,values,ranks)
+ local part={theme={},recipes={},elements={},utilities={}}
+ for name,rule in pairs(A.ThemeDefaults.appearance[scope].utilities or {}) do part.utilities[name]=rule end
+ for key,value in pairs(values) do
+  local kind,owner,path=key:match("^([^.]+)%.([^.]+)%.(.+)$")
+  if owner==scope then
+   if kind=="theme" then part.theme[path]=value
+   elseif kind=="style" then SetPath(part.recipes,path,value)
+   elseif kind=="utility" then part.utilities[path]=value
+   elseif kind=="element" then
+    local id,leaf=ElementParts(scope,path);local entry=part.elements[id] or {};part.elements[id]=entry
+    local encoded,relative=leaf:match("^instances%.([^.]+)%.(.+)$")
+    if encoded then
+     local instance=DecodeKey(encoded);entry.instances=entry.instances or {};entry.instances[instance]=entry.instances[instance] or {};SetPath(entry.instances[instance],relative,value)
+    else SetPath(entry,leaf,value) end
+   end
+  end
+ end
+ local prefix="theme."..scope.."."
+ for canonical,group in pairs(Library.TypographyAliases) do
+  local selected,priority=nil,0
+  local function Consider(token)local rank=ranks[prefix..token] or 0;if rank>priority then selected,priority=token,rank end end
+  Consider(canonical);for _,token in ipairs(group.aliases) do Consider(token) end
+  local value=selected and part.theme[selected]
+  for _,token in ipairs(group.aliases) do part.theme[token]=nil end
+  if selected then part.theme[canonical]=value end
+ end
+ if ranks[prefix.."media"] and not ranks[prefix.."productMedia"] then part.theme.productMedia=part.theme.media end
+ local ok,err,resolved=Library:ValidateTheme(part.theme,defaults);if not ok then return nil,scope..": "..err end
+ part.resolved=resolved
+ ok,err=Library:ValidateRecipes(part.recipes,A.ThemeDefaults.appearance[scope].components,resolved);if not ok then return nil,scope..": "..err end
+ ok,err=Library:ValidateUtilities(part.utilities,resolved);if not ok then return nil,scope..": "..err end
+ ok,err=Library:ValidateElements(part.elements,A.ThemeDefaults.appearance[scope].elements,resolved,part.utilities);if not ok then return nil,scope..": "..err end
+ ok,err=Library:ValidateElements(A.ThemeDefaults.appearance[scope].elements or {},nil,resolved,part.utilities);if not ok then return nil,scope..": "..err end
+ return part
+end
+function Appearance:Compile(source,lazyScopes)
  if source.error then return nil,source.error end
  for _,layer in ipairs({{name="theme values",value=source.values,preferences=true},{name="account overrides",value=source.overrides.account},{name="character overrides",value=source.overrides.character}}) do
   if layer.value~=nil then
@@ -230,51 +266,38 @@ function Appearance:Compile(source)
   local ok,err=Configuration:ValidateField(field,value);if not ok then return nil,key..": "..err end
   result.preferences[key]=value
  end end
+ local touchedScopes={}
  for key,value in pairs(values) do
   if not key:match("^settings%.") and not key:match("^layout%.") then
    local field=self:GetField(key);if not field then return nil,"unknown theme path: "..key end
    local ok,err=Configuration:ValidateField(field,value);if not ok then return nil,key..": "..err end
+   local _,owner=key:match("^([^.]+)%.([^.]+)%.")
+   if owner then touchedScopes[owner]=true end
   end
  end
  for scope,defaults in pairs(A.StyleDefaults) do
-  local part={theme={},recipes={},elements={},utilities={}};result.scopes[scope]=part
-  for name,rule in pairs(A.ThemeDefaults.appearance[scope].utilities or {}) do part.utilities[name]=rule end
-  for key,value in pairs(values) do
-   local kind,owner,path=key:match("^([^.]+)%.([^.]+)%.(.+)$")
-   if owner==scope then
-    if kind=="theme" then part.theme[path]=value
-    elseif kind=="style" then SetPath(part.recipes,path,value)
-    elseif kind=="utility" then part.utilities[path]=value
-    elseif kind=="element" then
-     local id,leaf=ElementParts(scope,path);local entry=part.elements[id] or {};part.elements[id]=entry
-     local encoded,relative=leaf:match("^instances%.([^.]+)%.(.+)$")
-     if encoded then
-      local instance=DecodeKey(encoded);entry.instances=entry.instances or {};entry.instances[instance]=entry.instances[instance] or {};SetPath(entry.instances[instance],relative,value)
-     else SetPath(entry,leaf,value) end
-    end
-   end
+  if lazyScopes and lazyScopes[scope] and not touchedScopes[scope] then
+   result.pendingScopes=result.pendingScopes or {}
+   result.pendingScopes[scope]=true
+  else
+   local part,err=CompileScope(scope,defaults,values,ranks)
+   if not part then return nil,err end
+   result.scopes[scope]=part
   end
-  local prefix="theme."..scope.."."
-  for canonical,group in pairs(Library.TypographyAliases) do
-   local selected,priority=nil,0
-   local function Consider(token)local rank=ranks[prefix..token] or 0;if rank>priority then selected,priority=token,rank end end
-   Consider(canonical);for _,token in ipairs(group.aliases) do Consider(token) end
-   local value=selected and part.theme[selected]
-   for _,token in ipairs(group.aliases) do part.theme[token]=nil end
-   if selected then part.theme[canonical]=value end
-  end
-  if ranks[prefix.."media"] and not ranks[prefix.."productMedia"] then part.theme.productMedia=part.theme.media end
-  local ok,err,resolved=Library:ValidateTheme(part.theme,defaults);if not ok then return nil,scope..": "..err end
-  part.resolved=resolved
-  ok,err=Library:ValidateRecipes(part.recipes,A.ThemeDefaults.appearance[scope].components,resolved);if not ok then return nil,scope..": "..err end
-  ok,err=Library:ValidateUtilities(part.utilities,resolved);if not ok then return nil,scope..": "..err end
-  ok,err=Library:ValidateElements(part.elements,A.ThemeDefaults.appearance[scope].elements,resolved,part.utilities);if not ok then return nil,scope..": "..err end
-  ok,err=Library:ValidateElements(A.ThemeDefaults.appearance[scope].elements or {},nil,resolved,part.utilities);if not ok then return nil,scope..": "..err end
  end
  return result
 end
 local function Current(scope)
- Configuration:EnsureReady();return A.RuntimeTheme.scopes[scope]
+ Configuration:EnsureReady()
+ local runtime=A.RuntimeTheme
+ local part=runtime.scopes[scope]
+ if not part and runtime.pendingScopes and runtime.pendingScopes[scope] then
+  part=assert(CompileScope(scope,A.StyleDefaults[scope],{},{}))
+  runtime.scopes[scope]=part
+  runtime.pendingScopes[scope]=nil
+  if not next(runtime.pendingScopes) then runtime.pendingScopes=nil end
+ end
+ return part
 end
 function Appearance:GetTheme(scope) return Current(scope).theme end
 function Appearance:GetResolvedTheme(scope) return Current(scope).resolved end

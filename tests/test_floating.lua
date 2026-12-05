@@ -1052,7 +1052,7 @@ for _,locale in ipairs({"zhCN","enUS"}) do
  local idleText=locale=="zhCN" and "暂无活动" or "No activity"
  local waitingText=locale=="zhCN" and "等待玩家申请" or "Waiting for applicants"
  local brand=locale=="zhCN" and "荔枝组队" or "Lychee LFG"
- local card=floating.emptyCard
+ local card
  for _,integrated in ipairs({false,true}) do
   local host,owner
   if integrated then
@@ -1065,6 +1065,7 @@ for _,locale in ipairs({"zhCN","enUS"}) do
   end
   local function Empty(message,height)
    Open()
+   card=card or floating.emptyCard
    T.eq(floating.empty:GetText(),message);T.eq(floating.emptyCard,card,"all empty states reuse one card")
    T.ok(card:IsShown())
    if floating.heading:IsShown() then T.eq(card:GetWidth(),348,"an empty listing keeps its full-width heading and waiting state")else T.ok(card:GetWidth()<348,"short idle content remains compact")end
