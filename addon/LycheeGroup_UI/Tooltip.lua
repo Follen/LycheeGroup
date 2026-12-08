@@ -388,7 +388,7 @@ function Tip:CheckRosterDrag(unit)
  if reason=="identity" or reason=="notRaid" then self:ClearRosterNotice();self:RenderCurrentRoster()
  else self:ShowRosterNotice(reason) end
 end
-function Tip:BindText(owner,text)
+function Tip:BindText(owner,text,maxWidth)
  owner:HookScript("OnEnter",function(button)
   if UI.hiding or self.pinned then return end
   local value=text
@@ -397,7 +397,7 @@ function Tip:BindText(owner,text)
   self:Hide();self.owner=button
   if not self.text then self.text=C.Tooltip(UI.frame,300);UI:Element(self.text,"tooltip.plain","tooltip") end
   self.text:SetOwner(button,"ANCHOR_TOP");self.text:AddLine(value)
-  local line=self.text.lines[1];local width=math.min(268,math.ceil(line:GetUnboundedStringWidth())+1)
+  local line=self.text.lines[1];local width=math.min(maxWidth or 268,math.ceil(line:GetUnboundedStringWidth())+1)
   line:SetWidth(width);self.text:SetWidth(width+32);self.text:Show()
  end)
  owner:HookScript("OnLeave",function(button) self:LeaveOwner(button) end)

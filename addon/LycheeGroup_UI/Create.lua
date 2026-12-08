@@ -212,6 +212,54 @@ local function FontGeometry(self)
  local descriptionInputTop=large and math.max(196,descriptionTop+self.descriptionLabel:GetHeight()) or 196
  return pickerTop,contextTop,pickerHeight,titleTop,titleInputTop,descriptionTop,descriptionInputTop,math.max(356,56+descriptionInputTop+T.createDescriptionMinHeight+24)
 end
+local function PlaceManageControl(control,point,y)
+ control:ClearAllPoints()
+ control:SetPoint(point,0,y)
+end
+local function LayoutManageHeader(self)
+ local managing=self.manage:IsShown()
+ local compactActions=not managing or self.editListing:IsShown() or self.cancelListing:IsShown()
+ local summaryWidth
+ if compactActions then
+  summaryWidth=math.max(1,CONTENT-116-self.cancelListing:GetWidth()-8-self.editListing:GetWidth())
+ else
+  summaryWidth=math.max(1,CONTENT-T.createSMetaTopleftX-T.createListingFavoriteWidth-12)
+ end
+ self.sMeta:SetWidth(summaryWidth)
+ self.sName:SetWidth(summaryWidth)
+ local nameTop=math.max(28,self.sMeta:GetHeight())
+ self.sName:SetPoint("TOPLEFT",T.createSNameTopleftX,-nameTop)
+
+ local raw=self.sCommentSource
+ local text=type(raw)=="string" and raw:match("%S") and raw or ""
+ local truncated,offset=false,0
+ local comment,hit=self.sComment,self.sCommentHit
+ if managing and text~="" then
+  local top=math.max(math.abs(T.createListingFavoriteToprightY)+T.createListingFavoriteHeight+6,nameTop+self.sName:GetHeight()+4)
+  local width=math.max(1,CONTENT-T.createSMetaTopleftX)
+  comment:SetPoint("TOPLEFT",T.createSMetaTopleftX,-top)
+  comment:SetSize(width,0)
+  UI:SetText(comment,text)
+  comment:Show()
+  local height=math.max(comment:GetLineHeight(),math.ceil(comment:GetStringHeight()))
+  truncated=comment.IsTruncated and comment:IsTruncated()==true or false
+  hit:SetPoint("TOPLEFT",T.createSMetaTopleftX,-top)
+  hit:SetSize(width,height)
+  hit:Show()
+  offset=math.max(0,top+height+16-math.abs(T.createApplicantsHeadingTopleftY))
+ else
+  UI:SetText(comment,"")
+  comment:Hide()
+  hit:Hide()
+ end
+ if UI.Tooltip:IsOwned(hit) and (not truncated or not managing or text~=self.sCommentText) then UI.Tooltip:Hide() end
+ self.sCommentText,self.sCommentTruncated,self.manageCommentOffset=text,truncated,offset
+ PlaceManageControl(self.applicantsHeading,"TOPLEFT",T.createApplicantsHeadingTopleftY-offset)
+ PlaceManageControl(self.appCount,"TOPRIGHT",T.createAppCountToprightY-offset)
+ PlaceManageControl(self.roleFilterSurface,"TOPLEFT",T.createFilterSurfaceTopleftY-offset)
+ PlaceManageControl(self.sortChoice,"TOPRIGHT",T.createSortChoiceToprightY-offset)
+ PlaceManageControl(self.manageNotice,"TOPLEFT",T.createManageNoticeTopleftY-offset)
+end
 local function LayoutFont(self,definitions)
  local pickerTop,contextTop,pickerHeight,titleTop,titleInputTop,descriptionTop,descriptionInputTop,minimumTop=FontGeometry(self)
  C.SetPoint(self.pickerContext,"TOPLEFT",self.pickerContext:GetParent(),"TOPLEFT","createPickerContextTopleftX",-contextTop)
@@ -223,8 +271,7 @@ local function LayoutFont(self,definitions)
  self:LayoutRequirements()
  self:LayoutFormNotices()
  self.cancelListing:SetWidth(FitText(self.cancelListing.label)+34);self.editListing:SetWidth(FitText(self.editListing.label)+34)
- local summaryWidth=CONTENT-116-self.cancelListing:GetWidth()-8-self.editListing:GetWidth();self.sMeta:SetWidth(summaryWidth);self.sName:SetWidth(summaryWidth)
- C.SetPoint(self.sName,"TOPLEFT",self.sName:GetParent(),"TOPLEFT","createSNameTopleftX",-math.max(28,self.sMeta:GetHeight()))
+ LayoutManageHeader(self)
  for _,item in ipairs(self.roleFilterItems) do local button=item.frame;C.SetLineHeight(button.label,20,true);item.height=math.max(30,button.label:GetHeight());item.width=FitText(button.label)+24+(button==self.roleFilters.ALL and 0 or 22) end
  self.roleFilterOptions.y=T.createButtonTopleftY
  local filterWidth=self.roleFilterLayout:Layout();self.roleFilterSurface:SetWidth(filterWidth+6)
@@ -294,7 +341,13 @@ function P:Build(parent)
  local manage=CreateFrame("Frame",nil,surface);manage:SetSize(CONTENT,T.contentHeight-48);C.SetPoint(manage,"TOPLEFT",manage:GetParent(),"TOPLEFT","createManageTopleftX","createManageTopleftY");self.manage=manage
  self.sIcon=C.Icon(manage,T.createSIconWidth);C.Box(self.sIcon,{width="createSIconWidth",height="createSIconHeight"});C.SetPoint(self.sIcon,"TOPLEFT",self.sIcon:GetParent(),"TOPLEFT",0,"createSIconTopleftY")
  self.sMeta=C.Text(manage,"",14,"muted",CONTENT-280);C.SetFont(self.sMeta,14);C.SetLineHeight(self.sMeta,20,true);C.SetPoint(self.sMeta,"TOPLEFT",self.sMeta:GetParent(),"TOPLEFT","createSMetaTopleftX",0);self.sMeta:SetMaxLines(1);self.sMeta:SetWordWrap(false)
- self.sName=C.Text(manage,"",18,"text",CONTENT-280);C.SetLineHeight(self.sName,24,true);C.SetPoint(self.sName,"TOPLEFT",self.sName:GetParent(),"TOPLEFT","createSNameTopleftX","createSNameTopleftY");self.sName:SetWordWrap(false)
+ self.sName=C.Text(manage,"",18,"text",CONTENT-280);C.SetLineHeight(self.sName,24,true);self.sName:SetWordWrap(false)
+ self.sComment=C.Text(manage,"",14,"muted",CONTENT-T.createSMetaTopleftX)
+ C.SetFont(self.sComment,14);C.SetLineHeight(self.sComment,20)
+ self.sComment:SetWordWrap(true);self.sComment:SetMaxLines(3);self.sComment:Hide()
+ self.sCommentHit=CreateFrame("Frame",nil,manage)
+ UI.Tooltip:BindText(self.sCommentHit,function() return P.sCommentTruncated and P.sCommentText or nil end,380)
+ self.sCommentHit:EnableMouse(false);self.sCommentHit:EnableMouseMotion(true);self.sCommentHit:Hide()
  self.editListing=C.Button(manage,L.edit,nil,function()
   local allowed,err=UI:GetGroup():CanManageListing();if not allowed then P:SetManageError(err);return end
   state.editing=true;P:RefreshMode()
@@ -306,10 +359,10 @@ function P:Build(parent)
  end,{iconSize=24});C.Box(self.listingFavorite,{width="createListingFavoriteWidth",height="createListingFavoriteHeight"});C.SetPoint(self.listingFavorite,"TOPRIGHT",self.listingFavorite:GetParent(),"TOPRIGHT",0,"createListingFavoriteToprightY")
  self.cancelListing:ClearAllPoints();C.SetPoint(self.cancelListing,"RIGHT",self.listingFavorite,"LEFT","createCancelListingRightX",0)
  self.editListing:ClearAllPoints();C.SetPoint(self.editListing,"RIGHT",self.cancelListing,"LEFT","createEditListingRightX",0)
- self.applicantsHeading=C.Text(manage,L.manageApplicants,18);C.SetLineHeight(self.applicantsHeading,24,true);C.SetPoint(self.applicantsHeading,"TOPLEFT",self.applicantsHeading:GetParent(),"TOPLEFT",0,"createApplicantsHeadingTopleftY")
- self.appCount=C.Text(manage,"",14,"muted");C.SetLineHeight(self.appCount,20,true);C.SetPoint(self.appCount,"TOPRIGHT",self.appCount:GetParent(),"TOPRIGHT",0,"createAppCountToprightY")
+ self.applicantsHeading=C.Text(manage,L.manageApplicants,18);C.SetLineHeight(self.applicantsHeading,24,true)
+ self.appCount=C.Text(manage,"",14,"muted");C.SetLineHeight(self.appCount,20,true)
  self.roleFilters={}
- local filterSurface=CreateFrame("Frame",nil,manage);C.Box(filterSurface,{width="createFilterSurfaceWidth",height="createFilterSurfaceHeight"});C.SetPoint(filterSurface,"TOPLEFT",filterSurface:GetParent(),"TOPLEFT",0,"createFilterSurfaceTopleftY");C.Panel(filterSurface,"panel","createPanelRadius2");self.roleFilterSurface=filterSurface
+ local filterSurface=CreateFrame("Frame",nil,manage);C.Box(filterSurface,{width="createFilterSurfaceWidth",height="createFilterSurfaceHeight"});C.Panel(filterSurface,"panel","createPanelRadius2");self.roleFilterSurface=filterSurface
  for i,key in ipairs({"ALL","TANK","HEALER","DAMAGER"}) do
   local b=C.Button(filterSurface,key=="ALL" and L.all or roles[key],nil,function()
    if key=="ALL" then
@@ -326,7 +379,8 @@ function P:Build(parent)
  self.roleFilterOptions={width="content",height="content",gap=4,x=3};self.roleFilterLayout=C.Row(filterSurface,self.roleFilterItems,self.roleFilterOptions)
  self.sortChoice=C.Choice(manage,T.createSortChoiceWidth,function() return P.hideApplicantRating and noRatingApplicantSorts or P.showApplicantMapScore and dungeonApplicantSorts or applicantSorts end,function(value)
   state.sort=value;state.descending=value~="newest";P.applicantTable:SetSort(sortColumns[value],state.descending,true);P:RefreshApplicants()
- end);self.sortChoice:SetWidth(T.createSortChoiceWidth);self.sortChoice:SetHeight(T.createSortChoiceHeight);C.SetPoint(self.sortChoice,"TOPRIGHT",self.sortChoice:GetParent(),"TOPRIGHT",0,"createSortChoiceToprightY");self.sortChoice:SetValue("newest",L.newest)
+ end);self.sortChoice:SetWidth(T.createSortChoiceWidth);self.sortChoice:SetHeight(T.createSortChoiceHeight);self.sortChoice:SetValue("newest",L.newest)
+ self.manageNotice=C.Notice(manage,CONTENT,function() P:SetManageError("") end);self.dError=self.manageNotice.text
  self:LayoutFont()
  self.applicantTableKind="dungeon"
  self.applicantTable=C.TableHeader(manage,ApplicantDefinitions("dungeon"),{
@@ -341,7 +395,6 @@ function P:Build(parent)
  self.batchScroll:EnableMouseWheel(true);self.batchScroll:SetScript("OnMouseWheel",function(s,d) P:SetBatchOffset((P.batchScrollTarget or s:GetVerticalScroll())-d*56,true) end)
  self.batchPool={}
  self.empty=C.Text(manage,L.noApplicants,17,"muted",CONTENT-48);self.empty:SetPoint("CENTER",self.batchScroll,"CENTER",0,0);self.empty:SetJustifyH("CENTER")
- self.manageNotice=C.Notice(manage,CONTENT,function() P:SetManageError("") end);C.SetPoint(self.manageNotice,"TOPLEFT",self.manageNotice:GetParent(),"TOPLEFT",0,"createManageNoticeTopleftY");self.dError=self.manageNotice.text
  local rail=CreateFrame("Frame",nil,root);rail:SetSize(T.createRailWidth,T.contentHeight);rail:SetPoint("TOPRIGHT");self.rail=rail
  local favoritesCard=CreateFrame("Frame",nil,rail);C.Box(favoritesCard,{width="createFavoritesCardWidth",height="createFavoritesCardHeight"});favoritesCard:SetPoint("TOPLEFT");C.Panel(favoritesCard,"surfaceLow","createPanelRadius");self.favoritesCard=favoritesCard
  self.favoritesToggle=C.Button(favoritesCard,S("收藏","Favorites"),T.createFavoritesToggleWidth,function() P.favoritesExpanded=not P.favoritesExpanded;P:RefreshFavorites() end);self.favoritesToggle:SetWidth(T.createFavoritesToggleWidth);self.favoritesToggle:SetHeight(T.createFavoritesToggleHeight);C.SetPoint(self.favoritesToggle,"TOPLEFT",self.favoritesToggle:GetParent(),"TOPLEFT","createFavoritesToggleTopleftX","createFavoritesToggleTopleftY");C.SetFont(self.favoritesToggle.label,16);C.SetLineHeight(self.favoritesToggle.label,22,true);self.favoritesToggle.label:ClearAllPoints();C.SetPoint(self.favoritesToggle.label,"LEFT",self.favoritesToggle.label:GetParent(),"LEFT","createFavoritesToggleLabelLeftX",0)
@@ -373,8 +426,6 @@ local function LayoutSize(self,width,height)
   if notice:IsShown() then notice:SetMessage(notice.text:GetText()) end
  end
  self.autoInviteHint:SetWidth(FORM)
- local summaryWidth=CONTENT-116-self.cancelListing:GetWidth()-8-self.editListing:GetWidth()
- self.sMeta:SetWidth(summaryWidth);self.sName:SetWidth(summaryWidth)
  self.manageNotice:SetWidth(CONTENT);self.empty:SetWidth(CONTENT-48)
  self.batchScroll:SetWidth(BATCH_WIDTH);self.batchBody:SetWidth(BATCH_WIDTH)
  self.rail:SetHeight(height)
@@ -383,6 +434,7 @@ function P:LayoutSize(width,height)
  LayoutSize(self,width,height)
  self:LayoutRequirements();self:LayoutFormNotices()
  if self.pickerVariants then self:LayoutActivityChoice(self.pickerVariants) end
+ LayoutManageHeader(self)
  self.applicantTable:SetColumns(ApplicantDefinitions(self.applicantTableKind),BATCH_WIDTH)
  self:LayoutRosterCard()
 UI:ApplyElementScope("create")
@@ -808,7 +860,7 @@ function P:LayoutApplicantColumns(header)
  if self.appIDs and previousNameWidth~=layout.name.width then self:LayoutBatches() else self:LayoutApplicantViewport() end
 end
 function P:LayoutApplicantViewport()
- local offset=self.manageNotice:IsShown() and self.manageNotice:GetHeight()+12 or 0
+ local offset=(self.manageCommentOffset or 0)+(self.manageNotice:IsShown() and self.manageNotice:GetHeight()+12 or 0)
  self.applicantTable:ClearAllPoints();self.applicantTable:SetPoint("TOPLEFT",0,-167-offset)
  local headerHeight=0
  for key,label in pairs(self.applicantHeaders) do
@@ -1152,6 +1204,7 @@ local function RefreshMode(self)
  if not listing or not canManage then state.editing=false end
  self.editListing:SetShown(listing~=nil and canManage);self.cancelListing:SetShown(listing~=nil and canManage)
  local editing=state.editing or not listing;self.formFrame:SetShown(editing);self.manage:SetShown(not editing);self.formCancel:SetShown(state.editing)
+ self.sCommentSource=not editing and listing and listing.comment or nil
  group:SetApplicantView(self,not editing and self.unsub~=nil)
  if editing then
   if not listing and (not self.appIDs or #self.appIDs>0) then
@@ -1170,6 +1223,8 @@ local function RefreshMode(self)
   local difficulty=act.difficultyID and act.difficultyID>0 and ActivityLabel(GetDifficultyInfo(act.difficultyID))
   UI:SetText(self.sMeta,(ActivityLabel(group and group.name or listing.activityName) or "")..(difficulty and " · "..difficulty or "").." · "..L.requiredItemLevel.." "..(listing.requiredItemLevel or 0))
  end
+ LayoutManageHeader(self)
+ if self.applicantTable then self:LayoutApplicantViewport() end
 end
 function P:RefreshMode(applicantsChanged)
  if applicantsChanged then self.applicantsDirty=true end
@@ -1484,6 +1539,8 @@ function P:Enter(context)
  self:RefreshApplicants()
 end
 function P:Leave()
+ self.sCommentSource,self.sCommentText,self.sCommentTruncated,self.manageCommentOffset=nil,nil,nil,nil
+ UI:SetText(self.sComment,"");self.sComment:Hide();self.sCommentHit:Hide()
  self.applicantsDirty,self.targetApplicantID=nil,nil
  self.buffSnapshot,self.buffActivityID=nil,nil
  self.applicantTimeModes=nil
@@ -1520,7 +1577,7 @@ end
 
 
 function P:RegisterBuildElements()
-UI:ElementFields(self,"create","frame surface formFrame heading desc activityLabel pickerTrigger pickerIcon pickerName pickerContext difficultyChoice difficultyGroup difficultySelection difficultyFixedSurface difficultyFixed favorite titleLabel titleShell descriptionLabel descriptionShell req requirementsLabel ilvlLabel ilvl scoreLabel score styleLabel playstyle private crossFaction autoAccept autoInviteHint publish formCancel formNotice correctionNotice manage sIcon sMeta sName editListing cancelListing listingFavorite applicantsHeading appCount roleFilterSurface sortChoice applicantTable batchScroll batchBody batchSlider empty manageNotice rail favoritesCard favoritesToggle favoritesChevron favoritesBody favoritesEmpty rosterCard rosterTitle rosterCount groupSummary groupStrip buffArea buffTitle buffComplete picker pickerSearch pickerSearchHint pickerClear pickerSurface tierChoice pickerEmpty","create")
+UI:ElementFields(self,"create","frame surface formFrame heading desc activityLabel pickerTrigger pickerIcon pickerName pickerContext difficultyChoice difficultyGroup difficultySelection difficultyFixedSurface difficultyFixed favorite titleLabel titleShell descriptionLabel descriptionShell req requirementsLabel ilvlLabel ilvl scoreLabel score styleLabel playstyle private crossFaction autoAccept autoInviteHint publish formCancel formNotice correctionNotice manage sIcon sMeta sName sComment editListing cancelListing listingFavorite applicantsHeading appCount roleFilterSurface sortChoice applicantTable batchScroll batchBody batchSlider empty manageNotice rail favoritesCard favoritesToggle favoritesChevron favoritesBody favoritesEmpty rosterCard rosterTitle rosterCount groupSummary groupStrip buffArea buffTitle buffComplete picker pickerSearch pickerSearchHint pickerClear pickerSurface tierChoice pickerEmpty","create")
  UI:ElementList(self.favoritesList,"create.favoritesList","create","create.favoriteRow")
  UI:ElementList(self.buffList,"create.buffList","create","create.buff")
  UI:ElementList(self.pickerCategories,"create.pickerCategories","create","create.pickerCategory")

@@ -4,6 +4,10 @@
 
 ## 未发布
 
+### 新增
+
+- 创建页在招募标题下向队长和队员显示已发布的招募说明，超过三行可悬停查看全文。没有说明时，申请者列表保持原位。队员查看时，活动和标题可使用隐藏管理按钮腾出的宽度。
+
 ### 维护
 
 - 在 `tests/check_architecture.cjs` 中补充可执行结构校验（Guide 符号隔离、运行时 `addon/` 禁用 `collectgarbage`、五包 TOC／`ncc.json`／双语 README／`CHANGELOG.md` 版本与接口一致、根目录防近拼重复文档及相对链接校验），并精简 `Agents.md` 与 `Development.md` 中已被校验替代及过期的说明文本。

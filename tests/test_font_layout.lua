@@ -292,10 +292,20 @@ for _,locale in ipairs({"zhCN","enUS"}) do
   check(find.declineClock==nil,"clearing the rejected result releases its clock")
   local name=locale=="zhCN" and "很长的玩家姓名-很长的服务器" or "Longplayer-Longrealm"
   local people={{nameKey=name,class="WARRIOR",assignedRole="TANK",isFriend=true},{nameKey=name,class="PALADIN",assignedRole="HEALER"}}
-  g.listing={name="Test listing",activityID=2,comment="",requiredItemLevel=0}
+  local description=string.rep(locale=="zhCN" and "请准备食物和合剂，开打前集合。" or "Bring food and flasks. Meet at the entrance. ",8)
+  g.listing={name="Test listing",activityID=2,comment=description,requiredItemLevel=0}
   g.applicants[1]={id=1,status="applied",displayOrderID=1,members=people}
   a:Open("create")
   local create=u.pages.create
+  check(create.sComment:IsVisible() and create.sComment:GetText()==description,"the listing description survives font and locale changes")
+  check(left(create.sMeta)>=left(create.sIcon)+create.sIcon:GetWidth() and left(create.sName)==left(create.sMeta),"the summary text clears the icon")
+  check(left(create.sComment)==left(create.sMeta) and separated(create.sMeta,create.sName),"the description aligns with both summary lines")
+  for _,region in ipairs({create.sIcon,create.sName,create.listingFavorite,create.editListing,create.cancelListing}) do
+   local _,y=position(region,create.manage)
+   check(top(create.sComment)>y+region:GetHeight(),"the description clears the summary and its actions")
+  end
+  check(separated(create.sComment,create.applicantsHeading),"the description clears the applicant heading")
+  check(separated(create.applicantsHeading,create.roleFilterSurface) and separated(create.roleFilterSurface,create.applicantTable),"applicant filters fit between the heading and table")
   local batch=create.batchPool[1]
   check(create.applicantMeasure.text:GetText()=="" and next(create.applicantMeasure.marks.flags)==nil,"applicant measurement retains player content")
   for _,person in ipairs(batch.people) do

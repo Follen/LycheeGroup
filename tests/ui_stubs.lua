@@ -108,14 +108,23 @@ function N:GetUnboundedStringWidth()
  return width
 end
 function N:GetStringWidth() return self:GetUnboundedStringWidth() end
-function N:GetStringHeight()
+local function TextLineCount(self)
  local lines=0
  for line in (self.text.."\n"):gmatch("(.-)\n") do
   local count=0;for ch in line:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gmatch("[%z\1-\127\194-\244][\128-\191]*") do count=count+(#ch>1 and 1 or .55) end
   lines=lines+math.max(1,self.wrap and math.ceil(count*(self.font[2] or 14)/math.max(1,self.w)) or 1)
  end
- if self.maxLines then lines=math.min(lines,self.maxLines) end
+ return lines
+end
+function N:GetStringHeight()
+ local lines=TextLineCount(self)
+ if self.maxLines and self.maxLines>0 then lines=math.min(lines,self.maxLines) end
  return lines*((self.font[2] or 14)*1.2+(self.spacing or 0))
+end
+function N:IsTruncated()
+ assert(self._objectType=="FontString","IsTruncated belongs to FontString")
+ if self.wrap then return self.maxLines~=nil and self.maxLines>0 and TextLineCount(self)>self.maxLines end
+ return self.w~=nil and self.w>0 and self:GetUnboundedStringWidth()>self.w
 end
 function N:SetSpacing(v) self.spacing=v end
 function N:GetSpacing() return self.spacing or 0 end
