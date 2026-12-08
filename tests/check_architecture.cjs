@@ -113,6 +113,83 @@ for (const name of ['LycheeGroup', 'LycheeGroup_Group', 'LycheeGroup_Notes', 'Ly
   }
 }
 
+// Guide logic stays inside LycheeGroup_Guide (loaded via Bootstrap.lua / Entry.lua).
+const guideRef = /\b(?:Guide|GuideEntry|OpenGuide)\b/;
+const guideForbidden = [
+  'addon/LycheeGroup_UI/Host.lua',
+  'addon/LycheeGroup_UI/Settings.lua',
+  'addon/LycheeGroup_UI/Resize.lua',
+  'addon/LycheeGroup/Entrypoints.lua',
+  'addon/LycheeGroup/Core.lua',
+];
+for (const rel of guideForbidden) {
+  const lines = withoutLuaComments(fs.readFileSync(path.join(root, rel), 'utf8')).split(/\r?\n/);
+  for (let index = 0; index < lines.length; index++) {
+    const match = lines[index].match(guideRef);
+    check(!match, `${rel}:${index + 1} references ${match && match[0]}; keep Guide logic in LycheeGroup_Guide (via Bootstrap.lua / Entry.lua)`);
+  }
+}
+
+// Runtime addon code must not invoke collectgarbage; memory diagnostics live in tests/.
+const gcCall = /\bcollectgarbage\b/;
+for (const pkg of ['LycheeGroup', 'LycheeGroup_Group', 'LycheeGroup_Notes', 'LycheeGroup_UI', 'LycheeGroup_Guide']) {
+  const pkgRoot = path.join(root, 'addon', pkg);
+  for (const rel of files(pkgRoot).filter(name => name.endsWith('.lua'))) {
+    const lines = withoutLuaComments(fs.readFileSync(path.join(pkgRoot, rel), 'utf8')).split(/\r?\n/);
+    for (let index = 0; index < lines.length; index++) {
+      check(!gcCall.test(lines[index]), `addon/${pkg}/${rel}:${index + 1} calls collectgarbage; move memory diagnostics to tests/`);
+    }
+  }
+}
+
+// Release metadata parity across all 5 TOCs, addon/ncc.json, READMEs and CHANGELOG.md.
+const packages = ['LycheeGroup', 'LycheeGroup_Group', 'LycheeGroup_Notes', 'LycheeGroup_UI', 'LycheeGroup_Guide'];
+const tocVersions = new Map();
+const tocInterfaces = new Map();
+for (const pkg of packages) {
+  const toc = fs.readFileSync(path.join(root, 'addon', pkg, pkg + '.toc'), 'utf8');
+  const ver = toc.match(/^## Version:\s*(\S+)\s*$/m);
+  const iface = toc.match(/^## Interface:\s*(\S+)\s*$/m);
+  check(Boolean(ver), `${pkg}.toc must declare ## Version`);
+  check(Boolean(iface), `${pkg}.toc must declare ## Interface`);
+  if (ver) tocVersions.set(pkg, ver[1]);
+  if (iface) tocInterfaces.set(pkg, iface[1]);
+}
+const releaseVersion = tocVersions.get('LycheeGroup');
+const releaseInterface = tocInterfaces.get('LycheeGroup');
+for (const pkg of packages) {
+  check(tocVersions.get(pkg) === releaseVersion, `${pkg}.toc version (${tocVersions.get(pkg)}) must match LycheeGroup.toc (${releaseVersion})`);
+  check(tocInterfaces.get(pkg) === releaseInterface, `${pkg}.toc interface (${tocInterfaces.get(pkg)}) must match LycheeGroup.toc (${releaseInterface})`);
+}
+const ncc = JSON.parse(fs.readFileSync(path.join(root, 'addon/ncc.json'), 'utf8'));
+check(ncc.version === releaseVersion, `addon/ncc.json version (${ncc.version}) must match TOC version (${releaseVersion})`);
+const nccChangelog = path.resolve(root, 'addon', ncc.changelog_file || '');
+check(fs.existsSync(nccChangelog), `addon/ncc.json changelog_file must exist: ${ncc.changelog_file}`);
+const readmeZh = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+const readmeEn = fs.readFileSync(path.join(root, 'README.en.md'), 'utf8');
+check(readmeZh.includes(`当前版本为 **${releaseVersion}**`) && readmeZh.includes(`当前版本为 ${releaseVersion}`), `README.md must declare current version ${releaseVersion}`);
+check(readmeEn.includes(`The current version is **${releaseVersion}**`) && readmeEn.includes(`The current release is ${releaseVersion}`), `README.en.md must declare current version ${releaseVersion}`);
+const changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
+check(/^## 未发布\s*$/m.test(changelog), 'CHANGELOG.md must keep a top ## 未发布 section');
+check(new RegExp(`^## ${releaseVersion.replace(/\./g, '\\.')} - `, 'm').test(changelog), `CHANGELOG.md must contain a release section for ${releaseVersion}`);
+
+// Canonical root doc spellings (exact names only, no duplicate spellings) and valid relative links.
+const rootNames = new Set(fs.readdirSync(root));
+for (const bad of ['Design.md', 'performance.md']) {
+  check(!rootNames.has(bad), `duplicate-spelling root doc ${bad} must not exist; edit Desgin.md / perfermance.md instead`);
+}
+function checkRelativeLinks(relFile, text) {
+  for (const match of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
+    const raw = match[1].split('#')[0].trim();
+    if (!raw || /^(?:https?:|mailto:|file:|#)/i.test(raw)) continue;
+    const resolved = path.resolve(path.dirname(path.join(root, relFile)), raw);
+    check(fs.existsSync(resolved), `${relFile} links to missing local path: ${raw}`);
+  }
+}
+for (const doc of ['Agents.md', 'Development.md']) {
+  checkRelativeLinks(doc, fs.readFileSync(path.join(root, doc), 'utf8'));
+}
+
 // Small in-memory regressions exercise the same scanners without altering files.
 for (const name of ['LycheeGroupDB', 'LycheeGroupGroupDB', 'LycheeGroupPrefsDB', 'LycheeGroup_Notes', 'LycheeGroupFutureState', 'RaidGroups', 'SetRaidSubgroup', 'SwapRaidSubgroup', 'UnitAffectingCombat']) {
   check(business.test(withoutLuaComments('local value = _G.' + name)), 'namespace dependency must be detected: ' + name);
@@ -121,6 +198,10 @@ check(!business.test(withoutLuaComments('-- C_LFGList\n--[=[ LycheeGroupDB\nSeas
 for (const code of [`local api = _G['C_LFGList']`, `local text = "--"; local api = C_MythicPlus`, `local text = [=[-- C_ChallengeMode]=]`]) {
   check(business.test(withoutLuaComments(code)), 'Lua strings must remain visible to dependency checks: ' + code);
 }
+check(guideRef.test(withoutLuaComments('A:OpenGuide()')), 'OpenGuide reference must be caught by guide boundary scanner');
+check(!guideRef.test(withoutLuaComments('-- GuideEntry comment\nlocal ok = true')), 'Guide comments must not trip guide boundary scanner');
+check(gcCall.test(withoutLuaComments('collectgarbage("collect")')), 'collectgarbage call must be caught by runtime GC scanner');
+check(!gcCall.test(withoutLuaComments('-- collectgarbage("count")\nlocal n = 1')), 'collectgarbage comment must not trip runtime GC scanner');
 const fixtureRoot = path.join(root, '.architecture-memory-fixture');
 const fixtureTOC = path.join(fixtureRoot, 'Core', 'Core.toc');
 const fixtureOwned = path.join(fixtureRoot, 'UI', 'PlayerLinks.lua');

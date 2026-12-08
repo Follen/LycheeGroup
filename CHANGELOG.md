@@ -4,6 +4,10 @@
 
 ## 未发布
 
+### 维护
+
+- 在 `tests/check_architecture.cjs` 中补充可执行结构校验（Guide 符号隔离、运行时 `addon/` 禁用 `collectgarbage`、五包 TOC／`ncc.json`／双语 README／`CHANGELOG.md` 版本与接口一致、根目录防近拼重复文档及相对链接校验），并精简 `Agents.md` 与 `Development.md` 中已被校验替代及过期的说明文本。
+
 ## 1.3.4 - 2026-12-05
 
 ### 调整
