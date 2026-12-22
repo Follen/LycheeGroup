@@ -112,6 +112,11 @@ function G.Results:GetLeaderClass(record)
 end
 function G.Results:GetProgressCount(record) local details=self:GetDetails(record);return details.encounters and #details.encounters end
 function G.Results:InvalidateView() end
+function G.Results:BlockLeader(key)
+ if not key or G.db.blockedLeaders[key] then return false end
+ unblockedLeaders[key]=nil;G.db.blockedLeaders[key]=true
+ G:Notify("results");return true
+end
 function G.Results:BlockTitle(title,leaderKey)
  if title==nil then return false end
  local changed=not blockedTitles[title]

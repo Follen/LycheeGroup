@@ -255,8 +255,9 @@ function P:GetActivitySortRanks()
 end
 local sortGroup,sortValues,sortCautions,sortDesc
 local function CompareResultIDs(a,b)
- if sortCautions[a]~=sortCautions[b] then return not sortCautions[a] end
  local ar,br=sortGroup:GetResult(a),sortGroup:GetResult(b)
+ if (ar.hasSelf==true)~=(br.hasSelf==true) then return ar.hasSelf==true end
+ if sortCautions[a]~=sortCautions[b] then return not sortCautions[a] end
  local ad,bd=DeclinedAt(ar)~=nil,DeclinedAt(br)~=nil
  if ad~=bd then return not ad end
  local af,bf=HasRelations(ar),HasRelations(br)
@@ -2153,7 +2154,17 @@ end
 function P:OpenResultMenu(anchor,id,cursor)
  local r=Record(id);if not r then return end
  local applications=UI:GetGroup().Applications;local active=applications:IsActive(id);local application=UI:GetGroup():GetApplication(id);local invited=application and application.status=="invited"
- UI:OpenMenu(anchor,{{value="apply",label=invited and Say("已收到邀请","Invited") or active and L.cancelApplication or L.editAndApply,disabled=active and not applications:CanCancel(id)},{value="whisper",label=Say("与队长密聊","Whisper leader"),disabled=UI.preview~=nil or not r.leaderName},{value="copy",label=Say("复制队长名称","Copy leader name"),disabled=UI.preview~=nil or not r.leaderName},{value="blockTitle",label=Say("屏蔽相同标题队伍","Block groups with this title"),disabled=r.name==nil},{value="block",label=Say("荔枝笔记：拉黑","Player Notes: Block"),disabled=UI.preview~=nil or not r.leaderKey}},function(action)
+ local leaderKey,partyGUID=r.leaderKey,r.partyGUID
+ UI:OpenMenu(anchor,{
+  {value="apply",label=invited and Say("已收到邀请","Invited") or active and L.cancelApplication or L.editAndApply,disabled=active and not applications:CanCancel(id)},
+  {value="whisper",label=Say("与队长密聊","Whisper leader"),disabled=UI.preview~=nil or not r.leaderName},
+  {value="copy",label=Say("复制队长名称","Copy leader name"),disabled=UI.preview~=nil or not r.leaderName},
+  {value="blockLeader",label=Say("屏蔽队长","Block leader"),disabled=not leaderKey or leaderKey==A:UnitIdentity("player")},
+  {value="blockTitle",label=Say("屏蔽相同标题队伍","Block groups with this title"),disabled=r.name==nil},
+  {value="block",label=Say("荔枝笔记：拉黑","Player Notes: Block"),disabled=UI.preview~=nil or not leaderKey},
+ },function(action)
+  -- The row may have been rebound since the menu opened.
+  if action=="blockLeader" then UI:GetGroup().Results:BlockLeader(leaderKey,partyGUID);return end
   local target=Record(id);if not target then return end
   if action=="apply" then if applications:CanCancel(id) then local ok,err=UI:GetGroup():Cancel(id);if not ok then P:SetStatus(err or L.failed) end elseif not applications:IsActive(id) then P:Apply(id,true) end
   elseif action=="whisper" and target.leaderName and not UI.preview then ChatFrame_SendTell(target.leaderName)

@@ -3605,6 +3605,15 @@ for _,locale in ipairs({"zhCN","enUS"}) do
  u:Hide(true);a:Open("find")
  T.same(page.results.ids,{3},"closing and reopening Find keeps session title blocks")
  g.records[4]=nil;application.result.name="Application-only title";application.result.leaderKey="ApplicationOnly-Home"
+ page:OpenResultMenu(page.appList,4)
+ local menu=u.context.menu
+ for i,item in ipairs(menu.items) do if item.value=="blockLeader" then
+  T.eq(item.label,locale=="zhCN" and "屏蔽队长" or "Block leader")
+  local option=menu.list.rows[i];option:Fire("OnMouseDown","LeftButton");option:Fire("OnClick","LeftButton");break
+ end end
+ T.eq(g.db.blockedLeaders["ApplicationOnly-Home"],true)
+ T.same(page.appList.ids,{4});T.eq(g.cancelled,nil,"a leader block preserves the submitted application")
+ T.ok(g.Results:RemoveBlockedLeader("ApplicationOnly-Home"))
  page:OpenResultMenu(page.appList,4);ChooseBlock()
  T.eq(g.db.blockedLeaders["ApplicationOnly-Home"],true,"the application menu passes the selected leader even outside current results")
  page:OpenResultMenu(page.results,3)

@@ -29,6 +29,51 @@ local function Count(source) local count=0;for _ in pairs(source or {}) do count
 local function Member(name) return {name=name or "Recorded",realm="Home",class="MAGE",specID=nil} end
 local function Run(id) return {id=id,mapChallengeModeID=2,mapName="Saved dungeon",members={Member()}} end
 
+-- Drive the real Find menu, result owner and settings list together.
+do
+ local account={}
+ local f=Fixture({find={category="seasonDungeon",categoryPrefs={seasonDungeon={selected=true,difficultyID=8}}}},account)
+ local g,u=f.G,f.U
+ local ids={101,102}
+ local function Packet(id,leader,title,party)
+  return {searchResultID=id,activityIDs={2},name=title,leaderName=leader,partyGUID=party,numMembers=1,age=1}
+ end
+ local packets={[101]=Packet(101,"Captain","Same","one"),[102]=Packet(102,"Other-Away","Same","two")}
+ C_LFGList.GetFilteredSearchResults=function() return #ids,ids end
+ C_LFGList.GetSearchResultInfo=function(id)
+  local p=packets[id];return Packet(id,p.leaderName,p.name,p.partyGUID)
+ end
+ C_LFGList.GetSearchResultMemberCounts=function() return {} end
+ C_LFGList.GetSearchResultPlayerInfo=function() end
+ C_LFGList.GetSearchResultEncounterInfo=function() end
+ T.ok(f.A:Open("find"))
+ local page=u.pages.find
+ g.Results:CommitResults(g.Results.gen)
+ page:RefreshResults()
+ T.same(page.results.ids,{101,102})
+ page.results.clip.mouseOver=true
+ local row=page.results.rows[1]
+ row:Fire("OnMouseDown","RightButton");row:Fire("OnClick","RightButton")
+ local menu=u.context.menu
+ local action
+ for i,item in ipairs(menu.items) do if item.value=="blockLeader" then action=menu.list.rows[i] end end
+ T.ok(action,"right-click offers a dedicated leader block")
+ action:Fire("OnMouseDown","LeftButton");action:Fire("OnClick","LeftButton")
+ T.same(account.blockedLeaders,{["Captain-Home"]=true})
+ T.eq(g.Results:GetBlockedTitleCount(),0)
+ T.same(page.results.ids,{102},"same title with a different leader stays visible")
+ packets[103]=Packet(103,nil,"Changed","one");ids={103}
+ g.Results:BeginSearch(g.Results.gen);g.Results:CommitResults(g.Results.gen)
+ T.same(g:GetResults(),{},"refresh keeps the same party hidden pending the leader name")
+ packets[103].leaderName="Captain";packets[103].partyGUID="recreated";g.Results:OnResultUpdated(103)
+ T.same(g:GetResults(),{},"a new party and title from the same leader stay hidden")
+ T.ok(f.A:Open("settings",{section="blocks"}))
+ T.same(u.pages.settings.blocksList.ids,{"Captain-Home"})
+ u:Hide(true)
+ local again=Fixture(nil,account)
+ T.same(again.G.Results:GetBlockedLeaders(),{"Captain-Home"},"the account list survives initialization")
+end
+
 -- Bad containers do not prevent loading Group or reacquiring the actual run.
 do
  local raw={runs=true,activeRun=true,storageRecovery=false}

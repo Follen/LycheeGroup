@@ -69,6 +69,11 @@ local function NewProvider(scenario)
    p.db.blockedLeaders[record.leaderKey]=true;blockedLeadersDirty=true;return true
   end
  end
+ function p.Results:BlockLeader(key)
+  if not key or p.db.blockedLeaders[key] then return false end
+  unblockedLeaders[key]=nil;p.db.blockedLeaders[key]=true;blockedLeadersDirty=true
+  p:Notify("results");return true
+ end
  function p.Results:BlockTitle(title,leaderKey)
   if title==nil then return false end
   local changed=not blockedTitles[title]
@@ -180,6 +185,7 @@ local function NewProvider(scenario)
   end
   table.sort(ids,function(a,b)
    local x,y=self.records[a],self.records[b];local key=f.sort=="rating" and "leaderRating" or f.sort=="itemLevel" and "requiredItemLevel" or f.sort=="members" and "numMembers"
+   if (x.hasSelf==true)~=(y.hasSelf==true) then return x.hasSelf==true end
    local xd,yd=self.Applications:GetDeclinedAt(x.partyGUID)~=nil,self.Applications:GetDeclinedAt(y.partyGUID)~=nil
    if xd~=yd then return not xd end
    local xf,yf=x.bnetFriends+x.charFriends+x.guildMates>0,y.bnetFriends+y.charFriends+y.guildMates>0

@@ -176,7 +176,7 @@ flowchart LR
 | 所有者 | 权威状态 | 消费方式 |
 | --- | --- | --- |
 | Group.Search | 当前条件、搜索请求和代次 | 发起搜索，只提交当前相关结果；清理原生搜索文字、读取语言条件和提交请求共用异常边界，任一步失败均退出搜索中状态并允许手动重试 |
-| Group.Results | 当前完整合法结果、必要元数据、搜索代次、会话标题规则与账号队长屏蔽名单 | 按身份读取，筛选／排序产生 ID 顺序，不深拷贝全库 |
+| Group.Results | 当前完整合法结果、必要元数据、搜索代次、会话标题规则、已屏蔽队伍编号与账号队长屏蔽名单 | 按身份读取，筛选／排序产生 ID 顺序，不深拷贝全库 |
 | Group.Applications | 所有分类已提交申请与邀请状态、原生到期时刻、终态展示清理、会话拒绝时间和单个自动接受中的邀请 | 全局五项额度；独立于页面寿命，实际结果驱动状态；拒绝时间按原生 partyGUID 保存 |
 | Group.Listing / Applicants | 当前招募与申请者、各成员全部 requestedRoles、assignedRole／specID、终态展示清理 | 报名职责独立于分配职责和当前专精；更新具体记录，原生仍活动但详情暂缺时保留最后确认的招募快照，原生确认结束后清理所属数据 |
 | Group.CreationPresets | 账号级 `Group.db.creationPresets` 收藏数组 | UI 通过 Find／ToggleFavorite／Remove 匹配、切换和移除条件；Listing 不写入收藏 |
@@ -221,11 +221,13 @@ Applicants 在邀请前核对当前招募活动、操作权限、申请状态、
 
 [Host.lua](addon/LycheeGroup_UI/Host.lua) 持有 `UI:GetGroup()` 和组队设置访问入口；显式模拟开启时选择 [Preview.lua](addon/LycheeGroup_UI/Preview.lua) 的独立内存 provider，否则返回真实 `A.Group`。Preview 按正式接口的聚合关系计数、队长查询规范化和有效申请状态筛选。页面与提示经同一入口读取组队数据；真实 Group 服务、原生登记输入对象和 SavedVariables 不被替换或写入。寻队与申请结果的右键记录在点击时重新取得当前结果，保留队长职业摘要，并从详情按完整队长身份选取成员、在该职业内解析专精；交给 Notes 的添加草稿仅携带姓名、服务器、记录类型与已知职业专精，不持有成员表。模拟命令与退出行为见 [Product.md 第 5.3 节](Product.md#53-显式模拟入口)，分配及释放边界见 [perfermance.md](perfermance.md)。
 
+`Results:BlockLeader(leaderKey, partyGUID)` 只保存打开右键菜单时选中的完整队长身份。两种屏蔽方式共用账号名单。会话内用 `blockedPartyLeaders` 记录已屏蔽队伍的 `partyGUID` 与队长身份，只有姓名暂缺时用它查询名单。确认新队长时更新或移除该映射，解除屏蔽和清空名单时同步清理。队伍编号不写入存档。
+
 `Results:BlockTitle(title, leaderKey)` 保存本会话的原生标题键，并从当前完整结果中收集匹配队长，写入账号存档 `Group.db.blockedLeaders`；可选队长参数覆盖已经离开当前搜索的申请。标题键不解析或序列化，跨搜索稳定性由持久的完整 `leaderKey` 承担；后续归一化遇到仍可匹配的标题时补充新取得的队长身份。过滤只改变结果视图，不删除记录或修改 Applications。`GetBlockedLeaders` 在名单变化后重建并复用排序 key 数组；`RemoveBlockedLeader` 删除单个保存项，并用本会话例外防止旧标题规则立即重新加入；显式再次屏蔽匹配标题会撤销该例外。`ClearBlockedTitles` 同时清除标题、队长名单与例外，`GetBlockedTitleCount` 只统计临时标题。用户操作产生实际变化时使视图失效并发送一次 results 通知。Find 和 Settings 经 provider 调用这些接口；Preview 持有自己的临时数据，不影响真实服务或 SavedVariables。刷新、分类切换和 EndBrowse 释放搜索快照，保留屏蔽状态。设置仅进入“屏蔽”分区时按需加载 Group，分区可见期间订阅结果变化；关窗动画期间跳过通知绘制，重开同步当前名单，退出后退订。
 
 Results 归一化原生 `partyGUID`，Applications 在活动申请快照中保留该身份。确认 `declined` 时，以 `GetTime()` 记录该队伍最近拒绝时间，优先用已保留身份；没有快照时只补读一份原生结果元数据。取消、超时、满员、下架和拒绝邀请不写入。独立的会话时间表不随五秒终态记录、搜索快照或页面释放而清除，重复终态不重置时间，新申请再次被拒绝才更新；重载后重新开始，不写 SavedVariables。
 
-Results 重建结果顺序时，按完整队长身份查询已加载的 Notes，并在当前结果记录中保存本轮拉黑布尔值；关闭笔记自动功能时该值为 false。排序先把拉黑队长排在其他结果之后，两组内部再按 `Applications:GetDeclinedAt(partyGUID)` 将已拒绝队伍置后，随后比较已有的 `bnetFriends + charFriends + guildMates > 0`、当前排序键、发布时间和结果 ID。关系计数仍由原生结果更新链失效，不依赖本地 Relations 或成员详情。Find 的 `SortResultIDs` 使用同一顺序，在自身复用表中预先记录每个候选的拉黑值，再按表头数值或活动序号和方向重排；未知值置后、相同值按结果 ID 排列，离页清空临时表。笔记变化沿用可见 Find 的订阅使结果视图失效，不另发搜索。Preview 不读取真实笔记，保留自身的拒绝及关系优先规则；Applications 自身的申请排序不变。
+Results 重建结果顺序时，按完整队长身份查询已加载的 Notes，并在当前结果记录中保存本轮拉黑布尔值；关闭笔记自动功能时该值为 false。排序将通过筛选且原生 `hasSelf` 为真的队伍置顶，标记缺失时用完整队长身份与本人比对。其余结果先把拉黑队长排在其他结果之后，两组内部再按 `Applications:GetDeclinedAt(partyGUID)` 将已拒绝队伍置后，随后比较已有的 `bnetFriends + charFriends + guildMates > 0`、当前排序键、发布时间和结果 ID。关系计数仍由原生结果更新链失效，不依赖本地 Relations 或成员详情。Find 的 `SortResultIDs` 使用同一顺序，在自身复用表中预先记录每个候选的拉黑值，再按表头数值或活动序号和方向重排；未知值置后、相同值按结果 ID 排列，离页清空临时表。笔记变化沿用可见 Find 的订阅使结果视图失效，不另发搜索。Preview 不读取真实笔记，保留自身的拒绝及关系优先规则；Applications 自身的申请排序不变。
 
 Find 将 `hideSameSpec` 与赛季地下城的角色偏好一同保存，其他分类清除活动条件。Results 每次脏视图重建只读取一次 `Specializations:Player()`，在廉价条件通过后检查队伍成员；原生专精名通过 Group 的职业内解析取得专精 ID，不拿职责推断。已有干净详情时复用成员，否则直接读取必要原生成员；轻量结果缓存与生命周期见 [perfermance.md 第 5 节](perfermance.md#5-搜索筛选与结果数据)。搜索页可见时监听自身专精变化，启用该过滤时使结果视图失效并通知刷新。Preview 用样例成员的专精 ID 执行相同排除。Create 的申请者职责条件属于页面会话，选满三项时归并为无条件的“全部”；其余多选按任一职责命中保留整批成员，不改动 Applicants 的原始报名数据。
 

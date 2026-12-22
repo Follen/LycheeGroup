@@ -29,6 +29,10 @@ local function Click(header,key)
  error("no header "..key)
 end
 local header=page.resultsHeader
+G.records[5].hasSelf=true
+Click(header,"rating");T.eq(page.results.ids[1],5,"own party precedes lower ratings and declined history")
+Click(header,"rating");T.eq(page.results.ids[1],5,"reversing the sort keeps the own party pinned")
+G.records[5].hasSelf=nil
 Click(header,"members");T.same(page.results.ids,{4,1,3,2,5},"member counts sort numerically, with declined groups in their existing bottom bucket")
 Click(header,"members");T.same(page.results.ids,{2,3,1,4,5})
 Click(header,"ilvl");T.same(page.results.ids,{3,1,4,2,5})

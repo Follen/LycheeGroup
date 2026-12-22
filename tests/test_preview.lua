@@ -129,6 +129,10 @@ find:ClearFilters()
 do
  local first,second=preview.records[preview.recordIDs[4]],preview.records[preview.recordIDs[5]]
  local secondName=second.name;second.name=first.name
+ T.ok(preview.Results:BlockLeader(first.leaderKey))
+ T.eq(#preview:GetResults(),2,"a single leader block spares the other preview group with the same title")
+ T.eq(#G.Results:GetBlockedLeaders(),0,"preview leader blocks stay local")
+ preview.Results:RemoveBlockedLeader(first.leaderKey)
  T.ok(preview.Results:BlockTitle(first.name))
  T.same(preview:GetResults(),{preview.recordIDs[6]},"preview uses its own exact-title block set")
  T.eq(G.Results:GetBlockedTitleCount(),0,"preview never blocks titles in the real provider")

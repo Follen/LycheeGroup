@@ -34,6 +34,8 @@ local changedApplicationIDs={}
 -- matching leaders use their complete player keys in the account saved data.
 local blockedTitles,blockedTitleCount={},0
 local unblockedLeaders,blockedLeaderIDs={},{}
+-- Bridge a missing leader name across a refresh, never save party IDs.
+local blockedPartyLeaders={}
 local blockedLeadersDirty=true
 local pendingBulk,committing
 local updateVersion=0
@@ -76,12 +78,24 @@ end
 local count,scan=0,0
 local dirty=true
 local Public=G.Public
-local RESULT_INPUTS={activityIDs=true,name=true,comment=true,partyGUID=true,leaderName=true,leaderFactionGroup=true,numMembers=true,age=true,requiredItemLevel=true,requiredDungeonScore=true,leaderOverallDungeonScore=true,requiredPvpRating=true,leaderPvpRatingInfo=true,isDelisted=true,numBNetFriends=true,numCharFriends=true,numGuildMates=true}
+local RESULT_INPUTS={activityIDs=true,name=true,comment=true,partyGUID=true,hasSelf=true,leaderName=true,leaderFactionGroup=true,numMembers=true,age=true,requiredItemLevel=true,requiredDungeonScore=true,leaderOverallDungeonScore=true,requiredPvpRating=true,leaderPvpRatingInfo=true,isDelisted=true,numBNetFriends=true,numCharFriends=true,numGuildMates=true}
+local function SaveBlockedLeader(key,partyGUID)
+ if not key then return false end
+ if partyGUID then blockedPartyLeaders[partyGUID]=key end
+ unblockedLeaders[key]=nil
+ if G.db.blockedLeaders[key] then return false end
+ G.db.blockedLeaders[key]=true
+ blockedLeadersDirty=true
+ return true
+end
 local function RememberBlockedLeader(record)
- if blockedTitles[record.name] and record.leaderKey and not unblockedLeaders[record.leaderKey] and not G.db.blockedLeaders[record.leaderKey] then
-  G.db.blockedLeaders[record.leaderKey]=true
-  blockedLeadersDirty=true
-  return true
+ local key,party=record.leaderKey,record.partyGUID
+ if not key then return end
+ if blockedTitles[record.name] and not unblockedLeaders[key] then
+  return SaveBlockedLeader(key,party)
+ end
+ if party and (blockedPartyLeaders[party] or G.db.blockedLeaders[key]) then
+  blockedPartyLeaders[party]=G.db.blockedLeaders[key] and key or nil
  end
 end
 local function Normalize(id,record,invalidateDetails,expectedScan,metadataDirty,cachedOwnKey)
@@ -125,6 +139,7 @@ local function Normalize(id,record,invalidateDetails,expectedScan,metadataDirty,
  if record.categoryID==9 and record.maxNumPlayers==0 then record.maxNumPlayers=CONQUEST_SIZES[5] end
  record.name,record.comment=Public(info.name),Public(info.comment)
  record.partyGUID=Public(info.partyGUID)
+ local hasSelf=Public(info.hasSelf)
  local leaderName=Public(info.leaderName)
  record.leaderName=leaderName
  -- The native search leader includes a realm only for cross-realm players.
@@ -132,6 +147,11 @@ local function Normalize(id,record,invalidateDetails,expectedScan,metadataDirty,
  if not hadRecord or leaderName~=previousLeaderName or (leaderName~=nil and not record.leaderKey) then
   record.leaderKey=A:PlayerKey(leaderName)
  end
+ if hasSelf==nil and record.leaderKey then
+  if cachedOwnKey==nil then cachedOwnKey=A:UnitIdentity("player") or false end
+  hasSelf=record.leaderKey==cachedOwnKey
+ end
+ record.hasSelf=hasSelf==true
  RememberBlockedLeader(record)
  record.leaderFactionGroup=Public(info.leaderFactionGroup)
  record.numMembers=Public(info.numMembers)
@@ -467,7 +487,8 @@ local function MatchesLeaderText(record,text)
  return type(leader)=="string" and leader:lower():find(text,1,true)~=nil
 end
 local function Pass(record,filters,leaderText,playerSpecID,playerClass,roleClass,playerRole,needBloodlust)
- if blockedTitles[record.name] and not unblockedLeaders[record.leaderKey] or G.db.blockedLeaders[record.leaderKey] then return false end
+ local leader=record.leaderKey or blockedPartyLeaders[record.partyGUID]
+ if blockedTitles[record.name] and not unblockedLeaders[record.leaderKey] or G.db.blockedLeaders[leader] then return false end
  if not Results:MatchesNumericFilters(record,filters) then return false end
  if G.Applications:IsActive(record.id) then return false end
  if leaderText and not MatchesLeaderText(record,leaderText) then return false end
@@ -504,6 +525,7 @@ end
 local sorting
 local function Sort(a,b)
  local x,y=records[a],records[b]
+ if x.hasSelf~=y.hasSelf then return x.hasSelf end
  if x.sortCaution~=y.sortCaution then return not x.sortCaution end
  local xd,yd=G.Applications:GetDeclinedAt(x.partyGUID)~=nil,G.Applications:GetDeclinedAt(y.partyGUID)~=nil
  if xd~=yd then return not xd end
@@ -524,18 +546,19 @@ local function Sort(a,b)
  return a<b
 end
 function Results:InvalidateView() dirty=true end
+function Results:BlockLeader(leaderKey,partyGUID)
+ if not SaveBlockedLeader(leaderKey,partyGUID) then return false end
+ self:InvalidateView();G:Notify("results")
+ return true
+end
 function Results:BlockTitle(title,leaderKey)
  if title==nil then return false end
  local changed=not blockedTitles[title]
  if changed then blockedTitles[title]=true;blockedTitleCount=blockedTitleCount+1 end
  -- The selected application may no longer belong to the current search.
- if leaderKey then
-  unblockedLeaders[leaderKey]=nil
-  if not G.db.blockedLeaders[leaderKey] then G.db.blockedLeaders[leaderKey]=true;blockedLeadersDirty=true;changed=true end
- end
+ if SaveBlockedLeader(leaderKey) then changed=true end
  for _,record in pairs(records) do
-  if record.name==title and record.leaderKey then unblockedLeaders[record.leaderKey]=nil end
-  if RememberBlockedLeader(record) then changed=true end
+  if record.name==title and SaveBlockedLeader(record.leaderKey,record.partyGUID) then changed=true end
  end
  if not changed then return false end
  self:InvalidateView();G:Notify("results")
@@ -543,7 +566,7 @@ function Results:BlockTitle(title,leaderKey)
 end
 function Results:ClearBlockedTitles()
  if blockedTitleCount==0 and not next(G.db.blockedLeaders) then return false end
- wipe(blockedTitles);wipe(G.db.blockedLeaders);wipe(unblockedLeaders);blockedTitleCount=0;blockedLeadersDirty=true
+ wipe(blockedTitles);wipe(G.db.blockedLeaders);wipe(unblockedLeaders);wipe(blockedPartyLeaders);blockedTitleCount=0;blockedLeadersDirty=true
  self:InvalidateView();G:Notify("results")
  return true
 end
@@ -560,6 +583,7 @@ end
 function Results:RemoveBlockedLeader(key)
  if not G.db.blockedLeaders[key] then return false end
  G.db.blockedLeaders[key]=nil;blockedLeadersDirty=true
+ for party,leader in pairs(blockedPartyLeaders) do if leader==key then blockedPartyLeaders[party]=nil end end
  -- A deliberate removal wins over this session's still-matching title token.
  -- Explicitly blocking that title again can add the leader back.
  unblockedLeaders[key]=true

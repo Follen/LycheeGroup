@@ -571,12 +571,34 @@ do
 		T.same(G.Results:GetResults(),{},"same-realm leader blocks survive loading a fresh result owner")
 		T.eq(G:RemotePlayerKey("同服队长"),nil,"unnamed-realm remote member records still require an explicit realm")
 		G.Results:ClearBlockedTitles()
+		-- A blocked party can return under a new ID before its leader name arrives.
+		G.Results:BlockTitle(S.results[42].name,G:GetResult(42).leaderKey)
+		S.results[43]={searchResultID=43,activityIDs={502},name="|Kt-next|k",partyGUID="Party-recreated",numMembers=1,age=1}
+		S.resultIDs={43};G.Results:BeginSearch(G.Results.gen);G.Results:CommitResults(G.Results.gen)
+		T.same(G.Results:GetResults(),{},"refresh must not reshow a blocked party while its leader is unavailable")
+		S.results[43].leaderName="新队长";G.Results:OnResultUpdated(43)
+		T.same(G.Results:GetResults(),{43},"a confirmed new leader supersedes the old party match")
+		G.Results:ClearBlockedTitles()
 		S.results,S.resultIDs=oldResults,oldIDs
 		G.Results:BeginSearch(G.Results.gen);G.Results:CommitResults(G.Results.gen)
 	end
 
 	-- 关系汇总计数在所有常用排序中属于同一优先分区。
 	do
+		S.results[13].hasSelf=true;S.results[11].numCharFriends=1
+		for id=11,13 do G.Results:OnResultUpdated(id) end
+		for _,sort in ipairs({"newest","rating","itemLevel","members"}) do
+			G.Search:SetFilters({sort=sort})
+			T.eq(G.Results:GetResults()[1],13,"own party precedes friends even without a leader name")
+		end
+		S.results[13].hasSelf=false;G.Results:OnResultUpdated(13)
+		T.eq(G.Results:GetResults()[1],11,"leaving removes the pin")
+		S.results[13].hasSelf=nil;S.results[13].leaderName="本人";G.Results:OnResultUpdated(13)
+		T.eq(G.Results:GetResults()[1],13,"the local leader identity also works without hasSelf")
+		S.results[13].leaderName="本人-其他服务器";G.Results:OnResultUpdated(13)
+		T.eq(G.Results:GetResults()[1],11,"matching names on other realms are not self")
+		S.results[13].leaderName=nil
+		S.results[11].numCharFriends=0
 		S.results[11].numBNetFriends=1;S.results[12].numCharFriends=1;S.results[13].numGuildMates=1
 		for id=11,13 do G.Results:OnResultUpdated(id) end
 		local reads,memberReads,playerReads=S.resultReads,S.memberCountReads,S.playerReads
